@@ -1,4 +1,5 @@
 using System;
+using static VaporStore.Core.VaporWords;
 
 namespace VaporStore.Core
 {
@@ -8,6 +9,7 @@ namespace VaporStore.Core
         public readonly uint Id;
         public readonly string Title, Tags, Review;
         public readonly string Hours;
+        public readonly bool NeverPlayed;
 
         // VaporMap.shader picks the same words to draw the cover and its label; the first 20 words of Second and Third are cells 0-19 and 20-39 of Art/VaporIcons.png, the others 48-91 and 92-135
         static readonly string[] First = { "Idle", "Cozy", "Dark", "Super", "Tiny", "Infinite", "Lonely", "Ultimate", "Medieval", "Haunted", "Realistic", "Quantum", "Epic", "Sad", "Untitled", "Procedural", "Forbidden", "Relaxing", "Extreme", "Honest" };
@@ -34,13 +36,13 @@ namespace VaporStore.Core
             string a = First[(Mix(d.Number) % 20 + d.Variation) % 20], b = Second[d.Noun], c = Third[d.Genre];
             Title = a + " " + b + " " + c + Ends[Pick(Ends.Length)];
             int t = Pick(TagWords.Length);
-            Tags = TagWords[t] + ", " + TagWords[(t + 1 + Pick(TagWords.Length - 1)) % TagWords.Length];
-            Review = Reviews[Pick(Reviews.Length)];
+            Tags = T(TagWords[t]) + ", " + T(TagWords[(t + 1 + Pick(TagWords.Length - 1)) % TagWords.Length]);
+            Review = T(Reviews[Pick(Reviews.Length)]);
             int minutes = Pick(4) == 0 ? Pick(40) : 0;
-            Hours = minutes == 0 ? "never played" : $"played for {(minutes / 60f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} hours";
-            if (id == 0) { Title = "Vapor"; Tags = "Store"; Review = "ID 0 belongs to the store itself."; Hours = "always running"; }
-            if (id == 1) { Title = "Clicker Clicker"; Tags = "Your first game"; Review = "\"So proud of you.\" (your mother)"; Hours = "played for 0.1 hours"; }
-            if (id == uint.MaxValue) { Title = "The Last Game"; Tags = "No sequel possible"; Review = "\"Now what?\""; Hours = "never played"; }
+            NeverPlayed = minutes == 0 || id == uint.MaxValue; Hours = NeverPlayed ? T("never played") : F("played for {0} hours", (minutes / 60f).ToString("0.0", Numbers));
+            if (id == 0) { Title = "Vapor"; Tags = T("Store"); Review = T("ID 0 belongs to the store itself."); Hours = T("always running"); NeverPlayed = false; }
+            if (id == 1) { Title = "Clicker Clicker"; Tags = T("Your first game"); Review = T("\"So proud of you.\" (your mother)"); Hours = F("played for {0} hours", .1.ToString("0.0", Numbers)); NeverPlayed = false; }
+            if (id == uint.MaxValue) { Title = "The Last Game"; Tags = T("No sequel possible"); Review = T("\"Now what?\""); }
         }
 
         public static string Noun(int i) => Second[i];
@@ -102,7 +104,7 @@ namespace VaporStore.Core
         /// The newest message that was reached between two counts, or null.
         public static string Between(long before, long now)
         {
-            for (int i = All.Length - 1; i >= 0; i--) if (before < All[i].At && now >= All[i].At) return All[i].Text;
+            for (int i = All.Length - 1; i >= 0; i--) if (before < All[i].At && now >= All[i].At) return T(All[i].Text);
             return null;
         }
     }

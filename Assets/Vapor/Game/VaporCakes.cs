@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace VaporStore
 {
-    /// New games leave the code button like hot cakes and fly, steaming, to the store.
+    /// New games leave the Publish button like hot cakes and fly, steaming, to the store.
     public sealed class VaporCakes : MonoBehaviour
     {
         sealed class Cake { public VaporCover Cover; public RawImage Steam; public uint Id; public float Age = 9, Turn; public Vector2 From; }

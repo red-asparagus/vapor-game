@@ -27,10 +27,13 @@ Shader "Vapor/Map"
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
             #include "UnityCG.cginc"
+            #include "UnityUI.cginc"
+            float4 _ClipRect; // of a scrolled list
             float _CountHigh, _CountLow, _Side, _Pixels, _Wide, _Glow, _Heat, _NewHigh, _NewLow; float4 _Cell; sampler2D _Icons, _Labels;
-            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
-            v2f vert(appdata_base v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.uv = float2(v.texcoord.x, 1 - v.texcoord.y); return o; }
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float2 at : TEXCOORD1; };
+            v2f vert(appdata_base v) { v2f o; o.at = v.vertex.xy; o.pos = UnityObjectToClipPos(v.vertex); o.uv = float2(v.texcoord.x, 1 - v.texcoord.y); return o; }
 
             uint Mix(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
             uint IdAt(uint2 c) { uint k = max(c.x, c.y); return c.x == k ? k * k + c.y : k * k + k + (k - c.x); }
@@ -158,6 +161,9 @@ Shader "Vapor/Map"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                #ifdef UNITY_UI_CLIP_RECT
+                clip(UnityGet2DClipping(i.at, _ClipRect) - .5);
+                #endif
                 uint count = (uint)_CountHigh * 65536u + (uint)_CountLow;
                 if (_Wide > 1) // one wide cover: the background goes on to the right of the picture
                 {
@@ -172,7 +178,8 @@ Shader "Vapor/Map"
                 if (any(cell < 0) || any(cell > 65535)) return fixed4(.03, .045, .07, 1);
                 float px = _Pixels / _Side, l = max(0, log2(3 / px));
                 uint low = (uint)floor(l);
-                float3 col = lerp(Look(frac(p), cell, low, count, px), Look(frac(p), cell, low + 1, count, px), l > 0 ? frac(l) : 0);
+                float3 col = Look(frac(p), cell, low, count, px);
+                UNITY_BRANCH if (l > 0) col = lerp(col, Look(frac(p), cell, low + 1, count, px), frac(l)); // covers and the zoomed map need only one level
                 #ifndef UNITY_COLORSPACE_GAMMA
                 col = GammaToLinearSpace(col);
                 #endif

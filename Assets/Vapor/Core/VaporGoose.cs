@@ -40,8 +40,8 @@ namespace VaporStore.Core
             "The geese have voted. I do not know on what. You lost.",
         };
 
-        public static string Report(int n) => n < Story.Length ? Story[n].Text : Thoughts[(n - Story.Length) % Thoughts.Length];
+        public static string Report(int n) => VaporWords.T(n < Story.Length ? Story[n].Text : Thoughts[(n - Story.Length) % Thoughts.Length]);
         /// For the status bar.
-        public static string Mood(int n) => n < Story.Length ? Story[n].Mood : Story[Story.Length - 1].Mood;
+        public static string Mood(int n) => VaporWords.T(Story[System.Math.Min(n, Story.Length - 1)].Mood);
     }
 }

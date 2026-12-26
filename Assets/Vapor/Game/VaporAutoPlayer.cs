@@ -1,3 +1,4 @@
+#if !UNITY_WEBGL || UNITY_EDITOR // it needs a command line and a folder
 using System.Collections.Generic;
 using System.IO;
 using VaporStore.Core;
@@ -12,7 +13,7 @@ namespace VaporStore
         Vapor vapor;
         string folder;
         int errors, buys, step, fixes, follows, sales, tour;
-        int look; bool scrolled, scrollOk, storeOk, chatOk; bool perkOk, listOk, pageOk;
+        int look; bool scrolled, scrollOk, storeOk, chatOk, olderOk; long early; bool perkOk, listOk, pageOk, slotsOk;
         float started = -1, wait, fullAt = -1;
         long mile = 1;
         bool overflowed, zoomOk;
@@ -31,8 +32,8 @@ namespace VaporStore
 
         void Finish()
         {
-            var d = vapor.State.Data; bool ok = overflowed && zoomOk && storeOk && chatOk && scrollOk && pageOk && vapor.Publishes > 20 && perkOk && listOk && fixes > 0 && follows > 0 && sales > 0 && errors == 0;
-            report.Insert(0, $"finished={ok} errors={errors} zoom={zoomOk} store={storeOk} chat={chatOk} scroll={scrollOk} announced={vapor.Screen.Chatting.Announced} gameMinutes={d.Seconds / 60:F1} realSeconds={Time.time - started:F0} buys={buys} fixes={fixes} trends={follows} sales={sales} publishes={vapor.Publishes} help={pageOk} perk={perkOk} list={listOk} clicks={vapor.Clicks} overflows={d.Overflows}");
+            var d = vapor.State.Data; bool ok = overflowed && zoomOk && storeOk && chatOk && olderOk && scrollOk && pageOk && vapor.Publishes > 20 && perkOk && listOk && slotsOk && fixes > 0 && follows > 0 && sales > 0 && errors == 0;
+            report.Insert(0, $"finished={ok} errors={errors} zoom={zoomOk} store={storeOk} chat={chatOk} one={olderOk} scroll={scrollOk} announced={vapor.Screen.Chatting.Announced} gameMinutes={d.Seconds / 60:F1} realSeconds={Time.time - started:F0} buys={buys} fixes={fixes} trends={follows} sales={sales} publishes={vapor.Publishes} help={pageOk} perk={perkOk} list={listOk} slots={slotsOk} spins={d.Spins} clicks={vapor.Clicks} overflows={d.Overflows}");
             File.WriteAllLines(Path.Combine(folder, "vapor.txt"), report);
             Application.Quit(ok ? 0 : 1); enabled = false;
         }
@@ -55,8 +56,25 @@ namespace VaporStore
                 if (press) { overflowed = true; fullAt = Time.time; }
                 return;
             }
+            if (s.Stopped && tour != 1) { Click(vapor.Screen.Chatting.TradeCentre(0), press); return; }
             // Every game of the slow first minute gets its own message
             if (s.Published + s.Drafts == 3 && s.Drafts == 0) chatOk = vapor.Screen.Chatting.Announced == 3;
+            // Lets two games wait, publishes only the newer one, and looks for it among all games
+            if (s.Published >= 3 && !olderOk)
+            {
+                vapor.Speed = 1; var c = vapor.Screen.Chatting; var g = vapor.Screen.Store; float t = Time.time - wait;
+                if (early == 0)
+                {
+                    if (s.Drafts < 2) { Click(c.HurryCentre, press); wait = Time.time; return; }
+                    if (t > .4f) Shot("2-waiting"); if (t < .8f) return;
+                    var at = c.CardCentre(out long id); Click(at, press); if (press) { early = id; wait = Time.time; } return;
+                }
+                if (t < .5f) return;
+                if (t < 2) { if (t > 1.2f) Shot("2-one"); return; }
+                if (t < 3.5f) { Click(g.AllCentre, press && !g.ShowsAll); if (t > 3) Shot("2-map"); return; }
+                Click(g.StoreCentre, press && g.ShowsAll); if (t < 3.8f) return;
+                olderOk = s.Has(early) && !s.Has(early - 1) && s.Unbroken < early - 1; if (!olderOk) { report.Add("one game: wrong"); Finish(); } wait = 0; return;
+            }
             if (s.Published > 300 && look < 5) { Front(press); return; }
             if (s.Published >= mile) { report.Add($"{s.Data.Seconds / 60,6:F1} min  {s.Published,13:N0} games  levels {string.Join(",", s.Data.Levels)}"); if (mile >= 10) Shot("at-" + mile); mile *= 10; }
             if (s.Published > 3000000 && step < 100) { Look(); return; }
@@ -84,7 +102,7 @@ namespace VaporStore
                 // Reads old messages, then goes back to the newest one
                 var c = vapor.Screen.Chatting; float since = Time.time - wait;
                 if (since < .3f) { vapor.Input.Pointer = c.ListCentre; vapor.Input.Scroll = 1; return; }
-                if (since < .7f) { scrolled = c.Back > 2; Shot("3-chat"); return; }
+                if (since < .7f) { scrolled = c.Back > 60; Shot("3-chat"); return; }
                 Click(c.NewestCentre, press && c.Back > 0); if (since < 1) return;
                 scrollOk = scrolled && c.Back == 0; wait = Time.time; look = 1; return;
             }
@@ -109,7 +127,33 @@ namespace VaporStore
             else if (t < 2) { Click(m.ItemCentre(1, 2), false); Shot("7-menu"); }
             else if (t < 2.3f) Click(m.ItemCentre(1, 2), press && m.IsOpen);
             else if (t < 3.5f) { if (t > 3) { listOk = vapor.Screen.View == 2; Shot("7-list"); } }
-            else { Click(vapor.Screen.ViewCentre(0), press); if (press) tour = 3; }
+            else Slots(press, t);
+        }
+
+        /// Sees a jackpot, runs out of tokens without the top-up, and is saved by it.
+        void Slots(bool press, float t)
+        {
+            var s = vapor.State; var c = vapor.Screen.Chatting;
+            if (t < 3.8f) { Click(vapor.Screen.ViewCentre(3), press && vapor.Screen.View != 3); return; }
+            if (!lucky) { if (!s.Reeling) return; lucky = true; spins = s.Data.Spins; Jackpot(s.Data); }
+            if (s.Data.Spins == spins + 1 && s.Reeling) Shot("7-spinning");
+            if (s.Data.Spins == spins + 1 && s.Data.Prize == 0 && !s.Reeling) { won |= s.Purse > s.Data.SpinBet * 90; if (s.Data.SpinRest < .15) Shot("7-jackpot"); }
+            if (t < 9.5f) return;
+            // The jackpot is taken away: only then does the shop have something to do
+            if (!off) { Click(c.TradeCentre(1), press); off = !s.Data.TopUp; return; }
+            if (t < 12.5f) { if (!s.Reeling) s.Data.Purse = 0; stopped |= s.Stopped; // a spin that still turns may win
+                if (t > 12) Shot("7-stopped"); return; }
+            if (!s.Data.TopUp) { Click(c.TradeCentre(1), press); return; }
+            if (t < 16) return;
+            Shot("7-slots"); report.Add($"slots: won={won} off={off} stopped={stopped} purse={s.Purse} stoppedNow={s.Stopped}"); slotsOk = won && stopped && s.Purse > 0 && !s.Stopped; Click(vapor.Screen.ViewCentre(0), press); if (press) tour = 3;
+        }
+        long spins; bool won, off, stopped;
+
+        bool lucky, jackpot;
+        /// The first prompt of the test wins everything, so that somebody sees it.
+        void Jackpot(VaporSave d)
+        {
+            for (uint i = 1; i < 1000000 && !jackpot; i++) { uint luck = i; if (VaporSlots.Draw(ref luck, 1).Prize == 0) { d.Luck = i; jackpot = true; } }
         }
 
         void Click(Vector2 at, bool press) { vapor.Input.Pointer = at; vapor.Input.Pressed = press; }
@@ -136,3 +180,4 @@ namespace VaporStore
         }
     }
 }
+#endif
