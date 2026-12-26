@@ -2,6 +2,7 @@ using System;
 using VaporStore.Core;
 using UnityEngine;
 using UnityEngine.UI;
+using static VaporStore.Core.VaporWords;
 
 namespace VaporStore
 {
@@ -17,15 +18,16 @@ namespace VaporStore
         Image page; Text pageText;
         static Color Hex(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 
-        const string HowTo = "<size=30><b>How to get rich with games nobody asked for</b></size>\n\n" +
-            "<color=#89D185>1.</color>  Your agent makes a game. Click <b>Publish</b>. Do not play it.\n\n" +
-            "<color=#89D185>2.</color>  Players pay for games. Buy more agents, faster models and more players on the left.\n\n" +
-            "<color=#89D185>3.</color>  Players wait 15 seconds for something new. Finished games that wait longer earn less.\n\n" +
-            "<color=#89D185>4.</color>  <b>Bugs</b> make every game cheaper: fix them. A <b>trend</b> pays up to 3 times more: follow it early. A <b>sale</b> helps when there are too few players.\n\n" +
-            "<color=#89D185>5.</color>  <b>Auto-approve</b> publishes without asking you.\n\n" +
-            "<color=#89D185>6.</color>  After 1,000,000 games you can rewrite everything and keep the experience.\n\nThe store is full at 4,294,967,295 games. Then publish one more.";
-        const string Keys = "<size=30><b>Keys</b></size>\n\n<b>Space</b>      publish; while nothing is ready, hurry the agent\n<b>F</b>              fix bugs\n<b>T</b>              follow the trend\n<b>S</b>              start a sale\n<b>1 to 9</b>      install an upgrade\n<b>Esc</b>          close a menu or this page\n\n<b>Mouse wheel</b>     scroll the chat, zoom into All Games\n<b>Right button</b>    show all games again";
-        const string About = "<size=30><b>Vapor</b></size>\n\nAn incremental game about making incremental games.\n\n268,435,456 designs, each of them sold 16 times.\n\nMade by a person and an agent. The agent asked whether it could publish it.";
+        static string Heading(string text) => "<size=30><b>" + T(text) + "</b></size>\n\n";
+        static string HowTo => Heading("How to get rich with games nobody asked for") +
+            "<color=#89D185>1.</color>  " + T("Buy tokens and click <b>Generate</b>. When the reels stop, a game is ready. Click <b>Publish</b>. Do not play it.") + "\n\n" +
+            "<color=#89D185>2.</color>  " + T("Players pay dollars for games. The reels pay tokens for more spins; nobody buys tokens back. Buy more agents, faster models and more players on the left.") + "\n\n" +
+            "<color=#89D185>3.</color>  " + T("Players wait 15 seconds for something new. Finished games that wait longer earn less.") + "\n\n" +
+            "<color=#89D185>4.</color>  " + T("<b>Bugs</b> make every game cheaper: fix them. A <b>trend</b> pays up to 3 times more: follow it early. A <b>sale</b> helps when there are too few players.") + "\n\n" +
+            "<color=#89D185>5.</color>  " + T("<b>Auto-approve</b> publishes without asking you.") + "\n\n" +
+            "<color=#89D185>6.</color>  " + T("After 1,000,000 games you can rewrite everything and keep the experience.") + "\n\n" + T("The store is full at 4,294,967,295 games. Then publish one more.");
+        static string Keys => Heading("Keys") + T("<b>Space</b>      publish; while nothing is ready, generate or hurry\n<b>F</b>              fix bugs\n<b>T</b>              follow the trend\n<b>S</b>              start a sale\n<b>1 to 9</b>      install an upgrade\n<b>Esc</b>          close a menu or this page\n\n<b>Mouse wheel</b>     scroll the chat, zoom into All Games\n<b>Right button</b>    show all games again");
+        static string About => Heading("Vapor") + T("An incremental game about making incremental games.\n\n268,435,456 designs, each of them sold 16 times.\n\nMade by a person and an agent. The agent asked whether it could publish it.");
 
         public bool PageOpen => page.gameObject.activeSelf;
         public bool IsOpen => open >= 0 || page.gameObject.activeSelf;
@@ -43,42 +45,45 @@ namespace VaporStore
             var t = Ui.Place(Ui.Label(p, size, align), new Vector2(0, 1), new Vector2(x, y), new Vector2(wide, high)); t.fontStyle = FontStyle.Normal; t.color = Bright; return t;
         }
 
-        static Item I(string name, string key, Action act, Func<bool> can = null) => new Item { Name = () => name, Key = key, Do = act, Can = can };
+        static Item I(string name, string key, Action act, Func<bool> can = null) => new Item { Name = () => T(name), Key = key, Do = act, Can = can };
         static Item I(Func<string> name, string key, Action act, Func<bool> can = null, bool stay = false) => new Item { Name = name, Key = key, Do = act, Can = can, Stay = stay };
 
         public void Init(Vapor v, VaporScreen s, float high)
         {
-            string[] names = { "File", "View", "Agent", "Publish", "Help" };
+            string[] names = { T("File"), T("View"), T("Agent"), T("Publish"), T("Help") };
             var all = new[]
             {
                 new[]
                 {
-                    I("Save", "", () => { v.Save(); s.News("Saved. The games are safe. Nobody was worried."); }),
-                    I(() => Time.time < eraseUntil ? "<color=#F48771>Click again to erase everything</color>" : "New store...", "", () => { if (Time.time < eraseUntil) { eraseUntil = 0; v.Erase(); Close(); } else eraseUntil = Time.time + 3; }, null, true),
+                    I("Save", "", () => { v.Save(); s.News(T("Saved. The games are safe. Nobody was worried.")); }),
+                    I(() => Time.time < eraseUntil ? "<color=#F48771>" + T("Click again to erase everything") + "</color>" : T("New store..."), "", () => { if (Time.time < eraseUntil) { eraseUntil = 0; v.Erase(); Close(); } else eraseUntil = Time.time + 3; }, null, true),
+#if !UNITY_WEBGL || UNITY_EDITOR // a game cannot close its own tab
                     I("Quit", "", v.Quit),
+#endif
                 },
                 new[]
                 {
-                    I("Upgrades", "", () => s.Show(0)), I("Rewrite and perks", "", () => s.Show(1)), I("Just released", "", () => s.Show(2)),
+                    I("Upgrades", "", () => s.Show(0)), I("Rewrite and perks", "", () => s.Show(1)), I("Just released", "", () => s.Show(2)), I("The odds", "", () => s.Show(3)),
                     I("Store front page", "", () => s.Store.Open(false), () => s.Store.ShowsAll), I("All games", "", s.Store.WholeStore, () => !s.Store.ShowsAll || s.Store.Zoomed),
-                    I(() => UnityEngine.Screen.fullScreen ? "Leave full screen" : "Full screen", "", v.FullScreen), I(() => v.Muted ? "Sound on" : "Sound off", "", v.Mute),
+                    I(() => UnityEngine.Screen.fullScreen ? T("Leave full screen") : T("Full screen"), "", v.FullScreen), I(() => v.Muted ? T("Sound on") : T("Sound off"), "", v.Mute),
+                    I(() => Ukrainian ? "Language: English" : "Мова: українська", "", v.SwitchLanguage), // for those who cannot read the rest
                 },
                 new[]
                 {
-                    I("Hurry up", "Space", v.Hurry, () => !v.State.Full), I("Fix bugs", "F", () => v.Do(0), () => v.State.Data.Bugs > 0 && !v.State.Full),
-                    I(() => v.State.HasTrends ? $"Follow trend: {VaporGame.Noun(v.State.Data.TrendNoun)} {VaporGame.Genre(v.State.Data.TrendGenre)}" : "Follow trend", "T", () => v.Do(1), () => v.State.CanFollow),
+                    I("Generate", "Space", () => v.Generate(true), () => !v.State.Full && !v.State.Stopped), I("Fix bugs", "F", () => v.Do(0), () => v.State.Data.Bugs > 0 && !v.State.Full),
+                    I(() => v.State.HasTrends ? F("Follow trend: {0}", VaporGame.Noun(v.State.Data.TrendNoun) + " " + VaporGame.Genre(v.State.Data.TrendGenre)) : T("Follow trend"), "T", () => v.Do(1), () => v.State.CanFollow),
                     I("Hire an agent", "1", () => v.Install(VaporUpgrade.Agents), () => s.Shown(0) && v.State.CanBuy(VaporUpgrade.Agents)),
                 },
                 new[]
                 {
-                    I(() => v.State.Full ? "Publish one more game" : v.State.Drafts > 1 ? $"Publish {VaporScreen.Short(v.State.Drafts)} games" : "Publish", "Space", v.Publish, () => v.State.Full || v.State.Drafts > 0),
+                    I(() => v.State.Full ? T("Publish one more game") : v.State.Drafts > 1 ? F("Publish {0} {1}", VaporScreen.Short(v.State.Drafts), Count(v.State.Drafts, "game", "games")) : T("Publish"), "Space", v.Publish, () => v.State.Full || v.State.Drafts > 0),
                     I("Start a sale", "S", () => v.Do(2), () => v.State.CanSell),
                 },
                 new[] { I("How to play", "", () => Page(HowTo)), I("Keys", "", () => Page(Keys)), I("About Vapor", "", () => Page(About)) },
             };
             page = Box(transform, Line, 0, 0, 762, 562); var pr = page.rectTransform; pr.anchorMin = pr.anchorMax = pr.pivot = new Vector2(.5f, .5f); pr.anchoredPosition = Vector2.zero; Box(page.transform, Back, 1, -1, 760, 560);
             pageText = Words(page.transform, 20, TextAnchor.UpperLeft, 36, -30, 690, 470); pageText.resizeTextForBestFit = true; pageText.resizeTextMinSize = 13; pageText.resizeTextMaxSize = 20;
-            var close = Words(page.transform, 16, TextAnchor.LowerRight, 36, -500, 690, 40); close.color = Dim; close.text = "Click to close"; page.gameObject.SetActive(false);
+            var close = Words(page.transform, 16, TextAnchor.LowerRight, 36, -500, 690, 40); close.color = Dim; close.text = T("Click to close"); page.gameObject.SetActive(false);
 
             menus = new Menu[names.Length]; float x = 52;
             for (int i = 0; i < names.Length; i++)

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{{ PRODUCT_NAME }}}</title>
+<link rel="preload" href="Build/{{{ CODE_FILENAME }}}" as="fetch" crossorigin>
+<link rel="preload" href="Build/{{{ DATA_FILENAME }}}" as="fetch" crossorigin>
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e1e; overflow: hidden; }
+  body { display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #ccc; }
+  /* 1600 x 900. A smaller page shrinks the game, a larger one gets bars; full screen fills everything. */
+  #game { width: min(1600px, 100vw, 100vh * 16 / 9); height: min(900px, 100vh, 100vw * 9 / 16); display: block; outline: none; background: #1e1e1e; grid-area: 1 / 1; }
+  #game:fullscreen { width: 100vw; height: 100vh; }
+  #load { grid-area: 1 / 1; z-index: 1; width: min(320px, 80vw); text-align: center; pointer-events: none; }
+  #load h1 { margin: 0 0 12px; font-size: 40px; color: #fff; }
+  #track { height: 4px; margin: 16px 0; background: #3a3d41; }
+  #bar { height: 100%; width: 0; background: #007acc; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="load"><h1>Vapor</h1><div id="track"><div id="bar"></div></div><div id="say" role="status">Publishing one more game...</div></div>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+  const canvas = document.getElementById("game"), load = document.getElementById("load"), bar = document.getElementById("bar"), say = document.getElementById("say");
+  canvas.addEventListener("contextmenu", e => e.preventDefault()); // the right button shows all games
+  // A page around the game may forbid full screen. Unity would show that as a crash.
+  const ask = Element.prototype.requestFullscreen;
+  if (ask) Element.prototype.requestFullscreen = function (options) { return ask.call(this, options).catch(e => console.warn("No full screen: " + e.message)); };
+  const fail = message => { load.hidden = false; say.textContent = "The game did not start: " + message; };
+  createUnityInstance(canvas, {
+    arguments: [],
+    dataUrl: "Build/{{{ DATA_FILENAME }}}",
+    frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+    codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#if SYMBOLS_FILENAME
+    symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2), // more pixels cost time and show nothing new
+    showBanner: (message, type) => { if (type === "error") fail(message); else console.warn(message); },
+  }, p => { bar.style.width = 100 * p + "%"; }).then(() => { load.hidden = true; canvas.focus(); }).catch(fail);
+</script>
+</body>
+</html>

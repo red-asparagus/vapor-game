@@ -9,15 +9,19 @@ namespace VaporStore
     {
         public double Side { get; private set; } = 3;
         public bool Zoomed { get; private set; }
+        static readonly int Cell = Shader.PropertyToID("_Cell"), SideId = Shader.PropertyToID("_Side"), CountHigh = Shader.PropertyToID("_CountHigh"), CountLow = Shader.PropertyToID("_CountLow"), NewHigh = Shader.PropertyToID("_NewHigh"), NewLow = Shader.PropertyToID("_NewLow"), Pixels = Shader.PropertyToID("_Pixels");
         RectTransform rect; Material material;
         double x, y;
         const float NewSeconds = 1;
         readonly System.Collections.Generic.Queue<(float At, long Count)> past = new System.Collections.Generic.Queue<(float, long)>();
-        long newAfter = -1, last;
+        long newAfter = -1, last, far; Material source;
+        /// Games that are in the store before older ones: the shader only knows how many there are.
+        readonly System.Collections.Generic.List<VaporCover> early = new System.Collections.Generic.List<VaporCover>(); const int MostEarly = 64;
         const double Closest = 5;
 
-        public void Init(Material source)
+        public void Init(Material covers)
         {
+            source = covers; gameObject.AddComponent<RectMask2D>();
             var image = gameObject.AddComponent<RawImage>(); image.raycastTarget = false;
             material = new Material(source); image.material = material; rect = image.rectTransform;
         }
@@ -54,17 +58,18 @@ namespace VaporStore
             if (newAfter < 0 || count < last) { past.Clear(); newAfter = count; }
             last = count; past.Enqueue((Time.time, count));
             while (past.Peek().At < Time.time - NewSeconds) newAfter = past.Dequeue().Count;
-            material.SetFloat("_NewHigh", newAfter / 65536); material.SetFloat("_NewLow", newAfter % 65536);
+            material.SetFloat(NewHigh, newAfter / 65536); material.SetFloat(NewLow, newAfter % 65536);
         }
 
         public void WholeStore() => Zoomed = false;
 
         /// Zooms to one game.
-        public void LookAt(uint id) { var (cx, cy) = VaporPlace.Of(id); Side = System.Math.Min(Closest, Fit(last)); x = cx + .5 - Side / 2; y = cy + .5 - Side / 2; Zoomed = Side < Fit(last); }
+        public void LookAt(uint id) { var (cx, cy) = VaporPlace.Of(id); Side = System.Math.Min(Closest, Fit(far)); x = cx + .5 - Side / 2; y = cy + .5 - Side / 2; Zoomed = Side < Fit(far); }
 
-        public void Show(long count, VaporInput input)
+        public void Show(VaporState s, VaporInput input)
         {
-            double fit = Fit(count);
+            long count = s.Unbroken; far = count; foreach (long id in s.Data.Early) far = System.Math.Max(far, id);
+            double fit = Fit(far);
             if (input.Scroll != 0 && Contains(input.Pointer))
             {
                 double side = System.Math.Max(System.Math.Min(Closest, fit), Side * System.Math.Pow(1.3, -input.Scroll));
@@ -86,11 +91,19 @@ namespace VaporStore
                 Side += (fit - Side) * t; x -= x * t; y -= y * t;
             }
             double cx = System.Math.Floor(x), cy = System.Math.Floor(y);
-            material.SetVector("_Cell", new Vector4((float)cx, (float)cy, (float)(x - cx), (float)(y - cy)));
-            material.SetFloat("_Side", (float)Side);
+            material.SetVector(Cell, new Vector4((float)cx, (float)cy, (float)(x - cx), (float)(y - cy)));
+            material.SetFloat(SideId, (float)Side);
             Age(count);
-            material.SetFloat("_CountHigh", count / 65536); material.SetFloat("_CountLow", count % 65536);
-            material.SetFloat("_Pixels", rect.rect.width * rect.lossyScale.x);
+            material.SetFloat(CountHigh, count / 65536); material.SetFloat(CountLow, count % 65536);
+            material.SetFloat(Pixels, rect.rect.width * rect.lossyScale.x);
+            int shown = System.Math.Min(MostEarly, s.Data.Early.Count); float size = (float)(rect.rect.width / Side);
+            while (early.Count < shown) early.Add(VaporCover.Create(transform, source, new Vector2(0, 1), Vector2.zero, size));
+            for (int i = 0; i < early.Count; i++)
+            {
+                bool there = i < shown; if (early[i].gameObject.activeSelf != there) early[i].gameObject.SetActive(there); if (!there) continue;
+                var id = (uint)s.Data.Early[i]; var (ex, ey) = VaporPlace.Of(id); var r = (RectTransform)early[i].transform;
+                r.sizeDelta = new Vector2(size, size); r.anchoredPosition = new Vector2((float)((ex - x) * size), (float)((y - ey) * size)); early[i].Show(id, true);
+            }
         }
 
         void OnDestroy() => Destroy(material);

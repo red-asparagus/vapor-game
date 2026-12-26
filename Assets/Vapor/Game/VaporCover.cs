@@ -7,7 +7,9 @@ namespace VaporStore
     /// The cover of one game, drawn by the same shader as the map, so both always look the same.
     public sealed class VaporCover : MonoBehaviour
     {
+        static readonly int Cell = Shader.PropertyToID("_Cell"), CountHigh = Shader.PropertyToID("_CountHigh"), CountLow = Shader.PropertyToID("_CountLow"), NewHigh = Shader.PropertyToID("_NewHigh"), NewLow = Shader.PropertyToID("_NewLow"), Heat = Shader.PropertyToID("_Heat"), Pixels = Shader.PropertyToID("_Pixels");
         RectTransform rect; Material material;
+        (uint, bool, bool, float, float)? drawn; // what the material shows now
 
         public static VaporCover Create(Transform parent, Material source, Vector2 anchor, Vector2 pos, float size) => Create(parent, source, anchor, pos, new Vector2(size, size));
 
@@ -23,11 +25,12 @@ namespace VaporStore
 
         public void Show(uint id, bool exists, bool isNew = false, float heat = 0)
         {
-            var (x, y) = VaporPlace.Of(id); float count = exists ? 65535 : 0;
-            material.SetVector("_Cell", new Vector4(x, y, 0, 0));
-            material.SetFloat("_CountHigh", count); material.SetFloat("_CountLow", count);
-            material.SetFloat("_NewHigh", isNew ? 0 : 65535); material.SetFloat("_NewLow", isNew ? 0 : 65535); material.SetFloat("_Heat", heat);
-            material.SetFloat("_Pixels", rect.rect.height * rect.lossyScale.x);
+            var now = (id, exists, isNew, heat, rect.rect.height * rect.lossyScale.x); if (drawn == now) return;
+            drawn = now; var (x, y) = VaporPlace.Of(id); float count = exists ? 65535 : 0;
+            material.SetVector(Cell, new Vector4(x, y, 0, 0));
+            material.SetFloat(CountHigh, count); material.SetFloat(CountLow, count);
+            material.SetFloat(NewHigh, isNew ? 0 : 65535); material.SetFloat(NewLow, isNew ? 0 : 65535); material.SetFloat(Heat, heat);
+            material.SetFloat(Pixels, now.Item5);
         }
 
         void OnDestroy() => Destroy(material);
