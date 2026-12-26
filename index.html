@@ -1,150 +1,46 @@
 <!DOCTYPE html>
-<html lang="en-us">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Unity Web Player | Vapor</title>
-    <link rel="shortcut icon" href="TemplateData/favicon.ico">
-    <link rel="stylesheet" href="TemplateData/style.css">
-  </head>
-  <body>
-    <div id="unity-container" class="unity-desktop">
-      <div id="unity-fullscreen-container">
-        <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
-        <div id="unity-loading-container">
-          <div id="unity-loading-bar">
-            <div id="unity-logo"></div>
-            <div id="unity-progress-bar-empty">
-              <div id="unity-progress-bar-full"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div id="unity-warning"> </div>
-      <div id="unity-footer">
-        <div id="unity-logo-title-footer"></div>
-        <div id="unity-fullscreen-button"></div>
-        <div id="unity-build-title">Vapor</div>
-      </div>
-    </div>
-    <script>
-      let canvas = document.querySelector("#unity-canvas");
-      let fullscreenContainer = document.querySelector("#unity-fullscreen-container");
-
-      // Shows a temporary message banner/ribbon for a few seconds, or
-      // a permanent error message on top of the canvas if type=='error'.
-      // If type=='warning', a yellow highlight color is used.
-      // Modify or remove this function to customize the visually presented
-      // way that non-critical warnings and error messages are presented to the
-      // user.
-      function unityShowBanner(msg, type) {
-        var warningBanner = document.querySelector("#unity-warning");
-        function updateBannerVisibility() {
-          warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
-        }
-        var div = document.createElement('div');
-        div.innerHTML = msg;
-        warningBanner.appendChild(div);
-        if (type == 'error') div.style = 'background: red; padding: 10px;';
-        else {
-          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
-          setTimeout(function() {
-            warningBanner.removeChild(div);
-            updateBannerVisibility();
-          }, 5000);
-        }
-        updateBannerVisibility();
-      }
-
-      var buildUrl = "Build";
-      var loaderUrl = buildUrl + "/web-build.loader.js";
-      var config = {
-        arguments: [],
-        dataUrl: buildUrl + "/web-build.data.br",
-        frameworkUrl: buildUrl + "/web-build.framework.js.br",
-        codeUrl: buildUrl + "/web-build.wasm.br",
-        streamingAssetsUrl: "StreamingAssets",
-
-        // If you have a custom web site structure, or want to place multiple Unity build instances on the same page,
-        // you can pass fullscreenElementID: "my-unity-fullscreen-container-id", in this configuration field to
-        // explicitly point to the element tree root that is displayed in fullscreen mode.
-        fullscreenElementID: "unity-fullscreen-container",
-
-        companyName: "Tetracube Softworks Studio",
-        productName: "Vapor",
-        productVersion: "0.7.1",
-        showBanner: unityShowBanner,
-        // errorHandler: function(err, url, line) {
-        //    alert("error " + err + " occurred at line " + line);
-        //    // Return 'true' if you handled this error and don't want Unity
-        //    // to process it further, 'false' otherwise.
-        //    return true;
-        // },
-      };
-
-      // By default, Unity keeps WebGL canvas render target size matched with
-      // the DOM size of the canvas element (scaled by window.devicePixelRatio)
-      // Set this to false if you want to decouple this synchronization from
-      // happening inside the engine, and you would instead like to size up
-      // the canvas DOM size and WebGL render target sizes yourself.
-      // config.matchWebGLToCanvasSize = false;
-
-      // If you would like all file writes inside Unity Application.persistentDataPath
-      // directory to automatically persist so that the contents are remembered when
-      // the user revisits the site the next time, uncomment the following line:
-      // config.autoSyncPersistentDataPath = true;
-      // This autosyncing is currently not the default behavior to avoid regressing
-      // existing user projects that might rely on the earlier manual
-      // JS_FileSystem_Sync() behavior, but in future Unity version, this will be
-      // expected to change.
-
-      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-        // Mobile device style: fill the whole browser client area with the game canvas:
-
-        var meta = document.createElement('meta');
-        meta.name = 'viewport';
-        meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-        document.getElementsByTagName('head')[0].appendChild(meta);
-        document.querySelector("#unity-container").className = "unity-mobile";
-        canvas.className = "unity-mobile";
-
-        // To lower canvas resolution on mobile devices to gain some
-        // performance, uncomment the following line:
-        // config.devicePixelRatio = 1;
-
-
-      } else {
-        // Desktop style: Render the game canvas container in a window that can be maximized to fullscreen:
-        fullscreenContainer.style.width = "960px";
-        fullscreenContainer.style.height = "600px";
-      }
-
-
-      var script = document.createElement("script");
-      script.src = loaderUrl;
-      script.onload = () => {
-        const loadingContainer = document.querySelector("#unity-loading-container");
-        const progressBarFull = document.querySelector("#unity-progress-bar-full");
-
-        createUnityInstance(canvas, config, (progress) => {
-          if (progress < 1) {
-            loadingContainer.style.display = "block";
-            progressBarFull.style.width = 100 * progress + "%";
-          } else {
-            loadingContainer.style.display = "none";
-          }
-        }).then((unityInstance) => {
-                document.querySelector("#unity-fullscreen-button").onclick = () => {
-                  unityInstance.SetFullscreen(1);
-                };
-
-              }).catch((message) => {
-                alert(message);
-              });
-            };
-
-      document.body.appendChild(script);
-
-    </script>
-  </body>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vapor</title>
+<link rel="preload" href="Build/83ea405411f1fc6586f51cf9f11039b4.wasm.br" as="fetch" crossorigin>
+<link rel="preload" href="Build/48c7c378f5f56f84ffa613a6cc168692.data.br" as="fetch" crossorigin>
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e1e; overflow: hidden; }
+  body { display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #ccc; }
+  /* 1600 x 900. A smaller page shrinks the game, a larger one gets bars; full screen fills everything. */
+  #game { width: min(1600px, 100vw, 100vh * 16 / 9); height: min(900px, 100vh, 100vw * 9 / 16); display: block; outline: none; background: #1e1e1e; grid-area: 1 / 1; }
+  #game:fullscreen { width: 100vw; height: 100vh; }
+  #load { grid-area: 1 / 1; z-index: 1; width: min(320px, 80vw); text-align: center; pointer-events: none; }
+  #load h1 { margin: 0 0 12px; font-size: 40px; color: #fff; }
+  #track { height: 4px; margin: 16px 0; background: #3a3d41; }
+  #bar { height: 100%; width: 0; background: #007acc; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="load"><h1>Vapor</h1><div id="track"><div id="bar"></div></div><div id="say" role="status">Publishing one more game...</div></div>
+<script src="Build/08e22e229549cdb06a39927e7249d2da.loader.js"></script>
+<script>
+  const canvas = document.getElementById("game"), load = document.getElementById("load"), bar = document.getElementById("bar"), say = document.getElementById("say");
+  canvas.addEventListener("contextmenu", e => e.preventDefault()); // the right button shows all games
+  // A page around the game may forbid full screen. Unity would show that as a crash.
+  const ask = Element.prototype.requestFullscreen;
+  if (ask) Element.prototype.requestFullscreen = function (options) { return ask.call(this, options).catch(e => console.warn("No full screen: " + e.message)); };
+  const fail = message => { load.hidden = false; say.textContent = "The game did not start: " + message; };
+  createUnityInstance(canvas, {
+    arguments: [],
+    dataUrl: "Build/48c7c378f5f56f84ffa613a6cc168692.data.br",
+    frameworkUrl: "Build/b445b086a7b6bf2a6c293cee7cd24af8.framework.js.br",
+    codeUrl: "Build/83ea405411f1fc6586f51cf9f11039b4.wasm.br",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: "Tetracube Softworks",
+    productName: "Vapor",
+    productVersion: "0.7.1",
+    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2), // more pixels cost time and show nothing new
+    showBanner: (message, type) => { if (type === "error") fail(message); else console.warn(message); },
+  }, p => { bar.style.width = 100 * p + "%"; }).then(() => { load.hidden = true; canvas.focus(); }).catch(fail);
+</script>
+</body>
 </html>
