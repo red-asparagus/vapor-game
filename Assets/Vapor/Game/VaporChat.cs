@@ -19,8 +19,8 @@ namespace VaporStore
         }
 
         const int Pool = 18, Robot = 42, Kept = 300, StepsMost = 3, LastFont = 17;
-        const float Gap = 14, Left = 56, RightGap = 24, Between = 16, StepHigh = 23, CardHigh = 150, CoverSize = 126, InputHigh = 236, StateHigh = 30, AllHigh = 42, AllLow = Gap + InputHigh + StateHigh + 14, Bottom = AllLow + AllHigh + 8;
-        static readonly Color Off = Hex(0x3A3D41), Card = Hex(0x252526), You = Hex(0x37373D), Border = Hex(0x454545), Dim = Hex(0x9A9A9A), Soft = Hex(0xD4D4D4), Green = Hex(0x2EA043), Red = Hex(0xC72E3F), Blue = Hex(0x0E639C);
+        const float Gap = 14, Left = 56, RightGap = 24, Between = 16, StepHigh = 23, CardHigh = 150, CoverSize = 126, InputHigh = 276, CodeHigh = 52, InputLow = Gap + CodeHigh + 8, StateHigh = 30, AllHigh = 42, AllLow = InputLow + InputHigh + StateHigh + 14, Bottom = AllLow + AllHigh + 8;
+        static readonly Color Off = Hex(0x3A3D41), Card = Hex(0x252526), You = Hex(0x37373D), Border = Hex(0x454545), Dim = Hex(0x9A9A9A), Soft = Hex(0xD4D4D4), Green = Hex(0x2EA043), Red = Hex(0xC72E3F), Blue = Hex(0x0E639C), Violet = Hex(0x8E5BF0);
 
         static readonly string[] Pitches =
         {
@@ -57,9 +57,14 @@ namespace VaporStore
         /// 0 buys tokens, 1 lets the shop buy them.
         readonly Image[] trades = new Image[2]; readonly Text[] tradeTexts = new Text[2];
         public VaporReels Reels { get; private set; }
+        /// How many agents go on a prompt: six numbers and everybody. The last button lets them spin without you.
+        readonly Image[] teams = new Image[VaporState.Teams + 2]; readonly Text[] teamTexts = new Text[VaporState.Teams + 2]; Text teamInfo; double knownTeam = -1; bool? hadAgents;
+        const int Everybody = VaporState.Teams, AutoButton = VaporState.Teams + 1;
         string prompt; Text purse;
-        Image track, thumb, newest, fill, hurry, dot, all; Text allText, newestText, model, hurryText, state;
-        long told = -1, quiet, drawnPublished = -1; float nextSay, nextPrompt, nextWords, hurried, nextGoose, nextReady, pressed; int talk; bool wasReady, saidFull;
+        Image track, thumb, newest, fill, codeFill, hurry, lever, dot, all; Text allText, newestText, model, hurryText, leverText, code, state;
+        long told = -1, quiet, drawnPublished = -1; float nextSay, nextPrompt, nextWords, hurried, pulled, nextGoose, nextReady, pressed; int talk; bool wasReady, saidFull;
+        /// The last question about games that wait, and the number in it.
+        Message asked; long askedFor;
 
         static Color Hex(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 
@@ -90,8 +95,14 @@ namespace VaporStore
         public RectTransform Oven => oven;
         public bool OverHurry(Vector2 p) => Over(hurry, p);
         public Vector2 HurryCentre => Middle(hurry.rectTransform);
+        public bool OverLever(Vector2 p) => Over(lever, p);
+        public Vector2 LeverCentre => Middle(lever.rectTransform);
         public int TradeAt(Vector2 p) => System.Array.FindIndex(trades, t => Over(t, p));
         public Vector2 TradeCentre(int i) => Middle(trades[i].rectTransform);
+
+        /// The button for a team, for everybody, or for spinning without you; or -1.
+        public int TeamAt(Vector2 p) => System.Array.FindIndex(teams, t => Over(t, p));
+        public Vector2 TeamCentre(int i) => Middle(teams[i].rectTransform);
 
         /// The game on the card whose button is here, or -1.
         public long GameAt(Vector2 p)
@@ -124,14 +135,14 @@ namespace VaporStore
             newestText = Words(newest.transform, 16, Color.white, TextAnchor.MiddleCenter, 6, 6, 0, 32, false, 11);
 
             // What the agent does now: always in sight
-            float line = Gap + InputHigh + 8;
+            float line = InputLow + InputHigh + 8;
             dot = Ui.Dot(Ui.Panel(transform, Dim, Vector2.zero, Vector2.zero)); var d = dot.rectTransform; d.anchorMin = d.anchorMax = Vector2.zero; d.pivot = new Vector2(.5f, .5f); d.sizeDelta = new Vector2(12, 12); d.anchoredPosition = new Vector2(Gap + 10, line + 18);
             state = Words(transform, 16, Dim, TextAnchor.MiddleLeft, Gap + 26, Gap, line + 6, 24, false, 11);
             var bar = Stretch(Ui.Panel(transform, Hex(0x313131), Vector2.zero, Vector2.zero), Gap, Gap, line, 3, false);
             fill = Ui.Panel(bar.transform, Color.white, Vector2.zero, Vector2.zero); var f = fill.rectTransform; f.anchorMin = Vector2.zero; f.anchorMax = Vector2.one; f.offsetMin = f.offsetMax = Vector2.zero;
             UiGradient.Add(fill, Hex(0x3794FF), Hex(0xC55BD0), Hex(0x2B7CD9), Hex(0xA548B0));
 
-            var inside = Framed(transform, Hex(0x313131), out var field).transform; Stretch(field, Gap, Gap, Gap, InputHigh, false);
+            var inside = Framed(transform, Hex(0x313131), out var field).transform; Stretch(field, Gap, Gap, InputLow, InputHigh, false);
             float beside = VaporReels.Wide + 24; purse = Words(inside, 23, Hex(0xFFD866), TextAnchor.MiddleLeft, beside, 10, 10, 32, true, 12); purse.fontStyle = FontStyle.Bold;
             var result = Words(inside, 19, Color.white, TextAnchor.MiddleLeft, beside, 10, 46, 40, true, 12); result.fontStyle = FontStyle.Bold;
             var comment = Words(inside, 15, Soft, TextAnchor.UpperLeft, beside, 10, 90, 50, true, 11);
@@ -143,15 +154,31 @@ namespace VaporStore
                 trades[i] = Rounded(inside, Off); var b = trades[i].rectTransform; b.anchorMin = new Vector2(cut[i], 1); b.anchorMax = new Vector2(cut[i + 1], 1); b.offsetMin = new Vector2(i == 0 ? 10 : 3, -184); b.offsetMax = new Vector2(i == 1 ? -8 : -3, -150);
                 tradeTexts[i] = Words(b, 16, Color.white, TextAnchor.MiddleCenter, 5, 5, 0, 34, false, 10);
             }
-            Ui.Icon(inside, icons, Robot, Vector2.zero, new Vector2(12, 10), 26); model = Words(inside, 15, Dim, TextAnchor.MiddleLeft, 44, 346, 7, 32, false, 10);
-            hurry = Rounded(inside, Blue); var h = hurry.rectTransform; h.anchorMin = h.anchorMax = h.pivot = new Vector2(1, 0); h.sizeDelta = new Vector2(330, 40); h.anchoredPosition = new Vector2(-8, 6);
+            teamInfo = Words(inside, 15, Dim, TextAnchor.MiddleLeft, 14, 10, 190, 34, true); teamInfo.text = T("Agents:");
+            var strip = Part(inside, "Teams"); strip.anchorMin = new Vector2(0, 1); strip.anchorMax = Vector2.one; strip.offsetMin = new Vector2(78, -224); strip.offsetMax = new Vector2(-8, -190);
+            for (int i = 0; i < teams.Length; i++)
+            {
+                teams[i] = Rounded(strip, Off); var b = teams[i].rectTransform; bool auto = i == AutoButton; const float chips = .72f, each = chips / (VaporState.Teams + 1);
+                b.anchorMin = new Vector2(auto ? chips : i * each, 0); b.anchorMax = new Vector2(auto ? 1 : (i + 1) * each, 1); b.offsetMin = new Vector2(auto ? 4 : 0, 0); b.offsetMax = new Vector2(auto ? 0 : -4, 0);
+                teamTexts[i] = Words(b, 16, Color.white, TextAnchor.MiddleCenter, 3, 3, 0, 34, false, 9);
+            }
+            Ui.Icon(inside, icons, Robot, Vector2.zero, new Vector2(12, 10), 26); model = Words(inside, 15, Dim, TextAnchor.MiddleLeft, 44, 10, 7, 32, false, 10); var mr = model.rectTransform; mr.anchorMax = new Vector2(.28f, 0); mr.offsetMax = new Vector2(-6, mr.offsetMax.y);
+            lever = Rounded(inside, Violet); var l = lever.rectTransform; l.anchorMin = new Vector2(.28f, 0); l.anchorMax = new Vector2(1, 0); l.offsetMin = new Vector2(0, 6); l.offsetMax = new Vector2(-8, 46);
+            leverText = Words(lever.transform, 17, Color.white, TextAnchor.MiddleCenter, 6, 6, 0, 40, false, 11); leverText.fontStyle = FontStyle.Bold;
+
+            // Your own code has nothing to do with the machine: a line of its own, with its own progress
+            var desk = Framed(transform, Hex(0x313131), out var edge).transform; Stretch(edge, Gap, Gap, Gap, CodeHigh, false);
+            code = Words(desk, 15, Soft, TextAnchor.MiddleLeft, 14, 10, 14, 30, false, 10); var cr = code.rectTransform; cr.anchorMax = new Vector2(.5f, 0); cr.offsetMax = new Vector2(-8, cr.offsetMax.y);
+            var road = Stretch(Ui.Panel(desk, Hex(0x454545), Vector2.zero, Vector2.zero), 14, 0, 9, 4, false); road.rectTransform.anchorMax = new Vector2(.5f, 0); road.rectTransform.offsetMax = new Vector2(-8, road.rectTransform.offsetMax.y);
+            codeFill = Ui.Panel(road.transform, Hex(0x3794FF), Vector2.zero, Vector2.zero); var cf = codeFill.rectTransform; cf.anchorMin = Vector2.zero; cf.anchorMax = new Vector2(0, 1); cf.offsetMin = cf.offsetMax = Vector2.zero;
+            hurry = Rounded(desk, Blue); var h = hurry.rectTransform; h.anchorMin = new Vector2(.5f, 0); h.anchorMax = new Vector2(1, 0); h.offsetMin = new Vector2(0, 5); h.offsetMax = new Vector2(-8, 45);
             hurryText = Words(hurry.transform, 17, Color.white, TextAnchor.MiddleCenter, 6, 6, 0, 40, false, 11); hurryText.fontStyle = FontStyle.Bold;
 
             // Your answer to everything that waits: it looks like a message that you have not sent yet
             all = Rounded(transform, Blue); var a = all.rectTransform; a.anchorMin = a.anchorMax = a.pivot = new Vector2(1, 0); a.sizeDelta = new Vector2(200, AllHigh); a.anchoredPosition = new Vector2(-RightGap, AllLow);
             allText = Words(all.transform, 19, Color.white, TextAnchor.MiddleCenter, 8, 8, 0, AllHigh, false); allText.fontStyle = FontStyle.Bold; allText.horizontalOverflow = HorizontalWrapMode.Overflow;
             oven = Part(transform, "Oven"); Bake(state.rectTransform);
-            Ui.Isolate(view); Ui.Isolate(hurry); Ui.Isolate(all); prompt = Pick(Prompts, 0); nextGoose = Time.time + 20;
+            Ui.Isolate(view); Ui.Isolate(hurry); Ui.Isolate(lever); Ui.Isolate(all); prompt = Pick(Prompts, 0); nextGoose = Time.time + 20;
         }
 
         Row MakeRow(Material covers, Texture icons)
@@ -187,7 +214,7 @@ namespace VaporStore
             if (back > 0) unread++; return m;
         }
         public void Say(string text) => Add(Kind.Agent, text);
-        public void Clear() { messages.Clear(); back = wheel = 0; unread = 0; drags = false; told = -1; quiet = 0; nextReady = 0; saidFull = false; dirty = true; Reels.Clear(); }
+        public void Clear() { messages.Clear(); back = wheel = 0; unread = 0; drags = false; told = -1; asked = null; knownTeam = -1; hadAgents = null; quiet = 0; nextReady = 0; saidFull = false; dirty = true; Reels.Clear(); }
 
         public int Announced { get; private set; }
 
@@ -202,9 +229,21 @@ namespace VaporStore
             if (s.Drafts == 0) { told = made; return; }
             if (made <= told || Time.time < nextReady) return;
             if (s.Has(made)) { told = made; return; }
-            long fresh = System.Math.Min(made - told, s.Drafts); told = made; Announced++; nextReady = s.GamesPerSecond > 1 ? Time.time + 2.5f : 0;
-            string title = $"<color=#4EC9B0>{new VaporGame((uint)made).Title}</color>";
-            Add(Kind.Game, fresh == 1 ? F("{0} is ready. Can I publish it?", title) : F("{0} are ready. The newest is {1}. Can I publish them?", Games(fresh), title), made, s.LinesPerGame);
+            told = made; Announced++; nextReady = s.GamesPerSecond > 1 ? Time.time + 2.5f : 0;
+            askedFor = s.Drafts; asked = Add(Kind.Game, Question(made, askedFor), made, VaporState.LinesPerGame);
+        }
+
+        static string Question(long id, long waiting)
+        {
+            string title = $"<color=#4EC9B0>{new VaporGame((uint)id).Title}</color>";
+            return waiting == 1 ? F("{0} is ready. Can I publish it?", title) : F("{0} are ready. The newest is {1}. Can I publish them?", Games(waiting), title);
+        }
+
+        /// The last question always has the same number as the button below it.
+        void Recount(VaporState s)
+        {
+            if (asked == null || asked.Done || s.Drafts == 0 || s.Drafts == askedFor) return;
+            askedFor = s.Drafts; asked.Text = Question(asked.Id, askedFor); asked.High = -asked.High; dirty = true;
         }
 
         void Bake(RectTransform at) { oven.anchorMin = oven.anchorMax = oven.pivot = new Vector2(.5f, .5f); oven.sizeDelta = at.rect.size; oven.position = Middle(at); }
@@ -243,9 +282,12 @@ namespace VaporStore
             nextGoose = Time.time + 60; Say(VaporGoose.Report(s.Data.Goose++));
         }
 
-        public void Hurried()
+        public void Wrote() => hurried = 1;
+
+        /// You pulled the lever: that is a new prompt.
+        public void Prompted()
         {
-            hurried = 1; if (Time.time < nextPrompt) return;
+            pulled = 1; if (Time.time < nextPrompt) return;
             nextPrompt = Time.time + 5; talk++; Add(Kind.You, prompt + "."); prompt = Pick(Prompts, talk);
         }
 
@@ -331,7 +373,7 @@ namespace VaporStore
         public void Show(VaporState s, VaporInput input)
         {
             bool ready = s.Drafts > 0; fast = s.GamesPerSecond > 6;
-            Announce(s); Report(s); Reels.Show(s);
+            Announce(s); Recount(s); Report(s); Reels.Show(s);
             if (view.rect.width != measuredWide || probe.pixelsPerUnit != measuredScale || s.Published != drawnPublished) dirty = true;
             if (dirty) Redraw(s);
             Scroll(input); if (dirty) Redraw(s);
@@ -345,29 +387,50 @@ namespace VaporStore
 
             bool can = ready || s.Full; all.color = Color.Lerp(s.Full ? Red : can ? Blue : Hex(0x2D2D30), Color.white, can && Over(all, input.Pointer) ? .14f : 0); allText.color = can ? Color.white : Dim;
             pressed = Mathf.MoveTowards(pressed, 0, Time.deltaTime * 8); all.transform.localScale = Vector3.one * (1 - .04f * pressed + (can ? .006f * Mathf.Sin(Time.time * 6) : 0));
-            hurried = Mathf.MoveTowards(hurried, 0, Time.deltaTime * 9); hurry.transform.localScale = Vector3.one * (1 - .06f * hurried); bool pull = !s.Stopped && !s.Full, lever = !s.Reeling && !s.Auto;
-            hurry.color = Color.Lerp(!pull ? Off : lever ? Hex(0x8E5BF0) : Blue, Color.white, pull && OverHurry(input.Pointer) ? .14f : 0); hurryText.color = pull ? Color.white : Dim;
+            hurried = Mathf.MoveTowards(hurried, 0, Time.deltaTime * 9); hurry.transform.localScale = Vector3.one * (1 - .06f * hurried); bool write = s.CanWrite, pull = s.CanPrompt;
+            hurry.color = Color.Lerp(!write ? Off : Blue, Color.white, write && OverHurry(input.Pointer) ? .14f : s.Broken || s.Stopped ? .1f + .1f * Mathf.Sin(Time.time * 7) : 0); hurryText.color = write ? Color.white : Dim;
+            pulled = Mathf.MoveTowards(pulled, 0, Time.deltaTime * 9); lever.transform.localScale = Vector3.one * (1 - .06f * pulled);
+            lever.color = Color.Lerp(!pull ? Off : Violet, Color.white, pull && OverLever(input.Pointer) ? .14f : 0); leverText.color = pull ? Color.white : Dim;
             for (int i = 0; i < trades.Length; i++)
             {
                 bool may = i == 0 ? s.CanBuyPack || s.CanTry : s.HasTopUp; float urge = i == 0 && s.Stopped ? .12f + .12f * Mathf.Sin(Time.time * 7) : 0;
                 trades[i].color = Color.Lerp(!may ? Off : i == 0 ? Green : s.Data.TopUp ? Hex(0x2B6CB0) : Hex(0x55585E), Color.white, may && Over(trades[i], input.Pointer) ? .18f : urge); tradeTexts[i].color = may ? Color.white : Dim;
             }
-            fill.rectTransform.anchorMax = new Vector2((float)s.SpinProgress, 1);
+            ShowTeams(s, input);
+            fill.rectTransform.anchorMax = new Vector2((float)s.SpinProgress, 1); codeFill.rectTransform.anchorMax = new Vector2((float)s.WriteProgress, 1);
             float beat = .5f + .5f * Mathf.Sin(Time.time * 5); dot.color = s.Full ? Red : Color.Lerp(Hex(0x7A3F82), Hex(0xD37BDD), beat); dot.transform.localScale = Vector3.one * (s.Full ? 1 : .75f + .25f * beat);
         }
 
+        void ShowTeams(VaporState s, VaporInput input)
+        {
+            if (hadAgents == false && s.HasAgents) Say(T("I am an agent, and more of us will come. Choose how many go on a prompt: one token each, and every one of them can win. Or let us spin without you."));
+            hadAgents = s.HasAgents; double best = 0; for (int i = 0; i < Everybody; i++) if (s.HasAgents && s.TeamAt(i) <= s.Agents) best = s.TeamAt(i);
+            if (knownTeam < 0 || knownTeam > best) knownTeam = best;
+            for (int i = 0; i < teams.Length; i++)
+            {
+                bool auto = i == AutoButton, chip = i < Everybody; double size = chip ? s.TeamAt(i) : 0;
+                bool may = s.HasAgents && !s.Full && (!chip || size <= s.Agents), on = s.HasAgents && (auto ? s.Data.AutoSpin : s.Data.Team == size), fresh = chip && may && size == best && best > knownTeam;
+                teams[i].color = Color.Lerp(on ? Violet : may ? Hex(0x55585E) : Off, Color.white, may && Over(teams[i], input.Pointer) ? .18f : fresh ? .15f + .15f * Mathf.Sin(Time.time * 7) : 0); teamTexts[i].color = may ? Color.white : Dim;
+                teamTexts[i].text = chip ? VaporScreen.Short(size) : !auto ? T("All") : s.Data.AutoSpin ? T("Auto-prompting: on") : T("Auto-prompting: off");
+            }
+        }
+        /// You have looked at the teams: nothing has to blink any more.
+        public void Chosen() => knownTeam = double.MaxValue;
+
         void Write(VaporState s, bool ready)
         {
-            string name = T(VaporUpgradeDef.All[(int)VaporUpgrade.Model].Tiers[s.Level(VaporUpgrade.Model)]); model.text = name;
-            string lines = fast ? F("{0} {1} per second", VaporScreen.Short(s.LinesPerSecond), Count(s.LinesPerSecond, "line", "lines")) : F("line {0} of {1}", VaporScreen.Short(System.Math.Floor(s.Data.Lines * 10) / 10), VaporScreen.Short(s.LinesPerGame));
+            int level = s.Level(VaporUpgrade.Model); string name = T(level == 0 ? "Coding agent" : VaporUpgradeDef.All[(int)VaporUpgrade.Model].Tiers[level]); model.text = name;
+            string lines = F("{0} {1} per second", VaporScreen.Short(s.LinesPerSecond), Count(s.LinesPerSecond, "line", "lines"));
             bool idle = !s.Reeling && !s.Auto; string waiting = ready ? F("<color=#89D185>{0} waiting for you.</color>", Games(s.Drafts)) + "  " : "";
-            state.text = s.Stopped ? waiting + "<color=#F48771>" + T("Out of tokens. Nothing is being made.") + "</color>" : idle && !s.Full ? waiting + T("Your agent waits for a prompt.") : s.Full ? "<color=#F48771>" + T("Every ID is used.") + "</color>" : s.Data.Pause > 0 ? F("{0} is switching to the new trend...", name) : s.PlayersWait ? "<color=#FFD866>" + T("Players have nothing new to play. They will not wait longer.") + "</color>" : ready ? F("<color=#89D185>{0} waiting for you.</color>  {1} already writes the next one: {2}", Games(s.Drafts), name, lines) : F("{0} is making a game: {1}", name, lines);
+            state.text = s.Stopped ? waiting + "<color=#F48771>" + T("Out of tokens. You can still write code.") + "</color>" : idle && !s.Full ? waiting + (s.Broken ? "<color=#FFD866>" + T("Bad prompt, no game. Spin again, or write the code.") + "</color>" : T("Your agent waits for a prompt.")) : s.Full ? "<color=#F48771>" + T("Every ID is used.") + "</color>" : s.Data.Pause > 0 ? F("{0} is switching to the new trend...", name) : s.PlayersWait ? "<color=#FFD866>" + T("Players have nothing new to play. They will not wait longer.") + "</color>" : ready ? F("<color=#89D185>{0} waiting for you.</color>  {1} already writes the next one: {2}", Games(s.Drafts), name, lines) : s.Reeling && !s.Auto ? T("Thinking...") : F("{0} is making a game: {1}", name, lines);
             allText.text = s.Full ? T("Publish one more game") : ready ? F("Publish {0} {1}", VaporScreen.Short(s.Drafts), Count(s.Drafts, "game", "games")) : T("Nothing to publish yet");
             all.rectTransform.sizeDelta = new Vector2(Mathf.Ceil(allText.preferredWidth / 10) * 10 + 40, AllHigh);
             purse.text = VaporReels.Tokens(s.Purse);
-            tradeTexts[0].text = s.CanTry ? T("Free trial") + "  +" + VaporReels.Tokens(VaporState.SpinsPerTrial * s.Bet) : F("Buy {0}", VaporReels.Tokens(s.CanBuyPack ? s.Pack : VaporState.SpinsPerPack * s.Bet)) + "  $" + VaporScreen.Short(s.CanBuyPack ? s.Pack : VaporState.SpinsPerPack * s.Bet);
+            tradeTexts[0].text = s.CanTry ? T("Free trial") + "  +" + VaporReels.Tokens(VaporState.TrialTokens) : F("Buy {0}", VaporReels.Tokens(s.CanBuyPack ? s.Pack : s.FullPack)) + "  $" + VaporScreen.Short(s.CanBuyPack ? s.Pack : s.FullPack);
             tradeTexts[1].text = !s.HasTopUp ? F("Top-up: at {0} games", VaporState.TopUpFrom) : s.Data.TopUp ? T("Auto top-up: on") : T("Auto top-up: off");
-            hurryText.text = s.Stopped ? T("Out of tokens") : idle ? T(Buttons[Mathf.Min(Reels.Lost, Buttons.Length - 1)]) + "  <color=#FFD866>-" + VaporReels.Tokens(s.Bet) + "</color>" : F("Hurry up  <color=#BFE3FF>+{0} {1}</color>", VaporScreen.Short(s.LinesPerClick), Count(s.LinesPerClick, "line", "lines"));
+            code.text = F("Your code: line {0} of {1}.", VaporScreen.Short(System.Math.Floor(s.Data.Lines * 10) / 10), VaporScreen.Short(VaporState.LinesPerGame)) + (s.Copies > 1 ? $"  <color=#89D185>+{Games(s.Copies)}</color>" : "");
+            hurryText.text = T("write code. lol") + (s.CanWrite ? "  <color=#BFE3FF>+" + VaporScreen.Short(s.LinesPerClick) + "</color>" : "");
+            leverText.text = s.Stopped ? T("Out of tokens") : s.Auto ? T("Agents spin") + "  <color=#FFD866>-" + VaporReels.Tokens(s.Reeling ? s.Data.SpinBet : s.Bet) + "</color>" : s.Reeling ? T("Thinking...") : T(Buttons[Mathf.Min(Reels.Lost, Buttons.Length - 1)]) + "  <color=#FFD866>-" + VaporReels.Tokens(s.Bet) + "</color>";
         }
     }
 }

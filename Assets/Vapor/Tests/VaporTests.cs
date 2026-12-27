@@ -15,7 +15,7 @@ public class VaporTests
         while (!s.Full && t < 4 * 3600)
         {
             t += dt; s.Tick(dt); VaporPlan.Act(s);
-            for (clicks += dt * (t < 600 ? 5 : 1); clicks >= 1; clicks--) s.Hurry();
+            for (clicks += dt * (t < 600 ? 5 : 1); clicks >= 1; clicks--) s.Write();
             if (s.TryBuy(VaporPlan.Next(s))) { wait = Math.Max(wait, t - last); last = t; }
         }
         return (t / 60, Math.Max(wait, t - last));
@@ -23,52 +23,156 @@ public class VaporTests
 
     [Test] public void AWholeStoreTakesAboutAnHourWithoutLongWaits()
     {
-        var s = new VaporState(); var (minutes, wait) = Play(s);
+        var s = new VaporState(new VaporSave { Luck = 77777 }); var (minutes, wait) = Play(s);
         Assert.IsTrue(s.Full); Assert.AreEqual(4294967295, s.Published);
-        Assert.That(minutes, Is.InRange(30, 60));
-        Assert.Less(wait, 200);
-        for (int i = 0; i < 6; i++) if (VaporUpgradeDef.All[i].Tiers != null) Assert.GreaterOrEqual(s.Data.Levels[i], VaporUpgradeDef.All[i].MaxLevel - 1, VaporUpgradeDef.All[i].Name);
+        Assert.That(minutes, Is.InRange(60, 90));
+        Assert.Less(wait, 260); // luck moves it between 220 and 250
+        for (int i = 0; i <= (int)VaporUpgrade.Reviews; i++) if (VaporUpgradeDef.All[i].Tiers != null) Assert.GreaterOrEqual(s.Data.Levels[i], VaporUpgradeDef.All[i].MaxLevel - 1, VaporUpgradeDef.All[i].Name);
         var (again, _) = OverflowAndPlay(s);
         Assert.Less(again, minutes);
     }
 
     static (double, double) OverflowAndPlay(VaporState s) { Assert.IsTrue(s.Overflow()); return Play(s); }
 
-    [Test] public void EveryGameIsASpinAndWaitsForPublish()
+    /// Luck whose next prompt is good or bad.
+    static uint LuckFor(bool good) => LuckFor(good ? VaporSlots.Times.Length - 1 : -1);
+    static uint LuckFor(int prize) { for (uint i = 1; ; i++) { uint luck = i; if (VaporSlots.Draw(ref luck, VaporSlots.Good(0)).Prize == prize) return i; } }
+
+    [Test] public void AGoodPromptIsAGameAndWaitsForPublish()
     {
-        var s = new VaporState(); Assert.AreEqual(10, s.Money); Assert.AreEqual(0, s.Purse); Assert.IsFalse(s.TryBuy(VaporUpgrade.Agents));
+        var s = new VaporState(new VaporSave { Luck = LuckFor(true) }); Assert.AreEqual(10, s.Money); Assert.AreEqual(0, s.Purse); Assert.IsFalse(s.TryBuy(VaporUpgrade.Agents));
         s.Tick(100); Assert.AreEqual(0, s.Drafts); Assert.IsFalse(s.StartSpin()); Assert.IsTrue(s.Stopped);
-        Assert.IsTrue(s.BuyPack()); Assert.AreEqual(0, s.Money); Assert.AreEqual(10, s.Purse); Assert.AreEqual(2, s.Bet);
+        Assert.IsTrue(s.BuyPack()); Assert.AreEqual(0, s.Money); Assert.AreEqual(10, s.Purse); Assert.AreEqual(1, s.Bet);
         s.Tick(100); Assert.AreEqual(0, s.Drafts); // nobody pulled the lever
-        Assert.IsTrue(s.StartSpin()); Assert.IsFalse(s.StartSpin()); Assert.AreEqual(8, s.Purse);
-        s.Tick(14.9); Assert.AreEqual(0, s.Drafts); s.Tick(.2); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(8 + s.SpinWin, s.Purse);
+        Assert.IsTrue(s.StartSpin()); Assert.IsFalse(s.StartSpin()); Assert.AreEqual(9, s.Purse);
+        s.Tick(1.9); Assert.AreEqual(0, s.Drafts); s.Tick(.2); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(9, s.Purse); Assert.IsFalse(s.Broken);
         s.Tick(100); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(0, s.Money);
         Assert.AreEqual(1, s.Publish()); Assert.AreEqual(0, s.Drafts); Assert.AreEqual(1, s.Published); Assert.AreEqual(5, s.Money); Assert.AreEqual(0, s.Publish());
-        // Clicks help, but the reels need their time
-        s.StartSpin(); for (int i = 0; i < 30; i++) s.Hurry(); Assert.AreEqual(0, s.Drafts); s.Tick(1.5); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(0, s.Hurry());
     }
 
-    static VaporState Rich(VaporSave d) { d.Purse = 1e12; return new VaporState(d); }
+    static VaporState Bad() { var s = new VaporState(new VaporSave { Luck = LuckFor(false), Purse = 100 }); Assert.IsTrue(s.StartSpin()); s.Tick(3); return s; }
+
+    [Test] public void ABadPromptMakesNothing()
+    {
+        var s = Bad(); Assert.IsTrue(s.Broken); Assert.AreEqual(0, s.Drafts); s.Tick(100); Assert.AreEqual(0, s.Drafts);
+        for (int i = 0; i < 40; i++) s.Write(); Assert.AreEqual(1, s.Drafts); Assert.IsFalse(s.Broken);
+        s = Bad(); Assert.IsTrue(s.StartSpin()); Assert.IsFalse(s.Broken);
+    }
+
+    [Test] public void WritingCodeAlwaysWorksAndIsFree()
+    {
+        // No money, no tokens, no agents: forty clicks are a game
+        var s = new VaporState(new VaporSave { Money = 0 }); Assert.IsTrue(s.Stopped); Assert.IsTrue(s.CanWrite);
+        for (int i = 0; i < 39; i++) Assert.AreEqual(0, s.Write()); s.Tick(100); Assert.AreEqual(0, s.Drafts); Assert.AreEqual(1, s.Write()); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(0, s.Data.Lines, 1e-9);
+        s.Publish(); Assert.AreEqual(5, s.Money); Assert.AreEqual(0, s.Data.Tokens);
+        // While the reels turn, and a new prompt or a load does not lose the code
+        s = new VaporState(new VaporSave { Luck = LuckFor(false), Purse = 100 }); for (int i = 0; i < 20; i++) s.Write(); Assert.IsTrue(s.StartSpin()); Assert.IsTrue(s.CanWrite); s.Tick(3); Assert.AreEqual(20, s.Data.Lines);
+        s = new VaporState(UnityEngine.JsonUtility.FromJson<VaporSave>(UnityEngine.JsonUtility.ToJson(s.Data))); for (int i = 0; i < 20; i++) s.Write(); Assert.AreEqual(1, s.Drafts);
+        // Agents without tokens do nothing, but you can
+        s = new VaporState(new VaporSave { Hired = 100, Money = 0 }); Assert.IsTrue(s.Stopped); for (int i = 0; i < 40; i++) s.Write(); Assert.Greater(s.Drafts, 0);
+        // Prompting is faster than writing, or nobody would buy tokens: seven clicks a second against the first model
+        s = new VaporState(); Assert.Greater(s.GamesPerSecond, 7 * s.LinesPerClick / VaporState.LinesPerGame);
+    }
+
+    [Test] public void OnlyAutocompletionWritesMoreLinesPerClick()
+    {
+        var s = new VaporState(new VaporSave { Hired = 5000, Overflows = 2, Money = 1000 }); s.Data.Perks[(int)VaporPerk.Practice] = 3;
+        for (int level = 0; level <= 3; level++)
+        {
+            Assert.AreEqual(1 + level, s.LinesPerClick); double before = s.Data.Lines; s.Write(); Assert.AreEqual(1 + level, s.Data.Lines - before);
+            Assert.AreEqual(level < 3, s.TryBuy(VaporUpgrade.Completion));
+        }
+    }
+
+    [Test] public void AGoodPromptMakesMoreGamesAndNeverTokens()
+    {
+        for (int prize = 0; prize < VaporSlots.Times.Length; prize++)
+        {
+            var s = new VaporState(new VaporSave { Luck = LuckFor(prize), Purse = 100 }); s.StartSpin(); double purse = s.Purse; s.Tick(2.1);
+            Assert.AreEqual(VaporSlots.Times[prize], s.Drafts); Assert.AreEqual(purse, s.Purse);
+        }
+    }
+
+    [Test] public void ABadPromptNeverLosesWhatAgentsWrote()
+    {
+        VaporState After(int prize) { var s = Rich(new VaporSave { Hired = 1200, Luck = LuckFor(prize) }); s.Tick(2.1); return s; }
+        var bad = After(-1); long written = bad.Drafts; Assert.AreEqual(1200 * 4.5 / 40, written, 1); Assert.IsFalse(bad.Broken);
+        Assert.AreEqual(written + 1200, After(4).Drafts); Assert.AreEqual(written + 3 * 1200, After(3).Drafts);
+        // Your own code comes on top
+        long games = 0; for (int i = 0; i < 40; i++) games += bad.Write(); Assert.Greater(games, 0); Assert.AreEqual(written + games, bad.Drafts);
+    }
+
+    [Test] public void EveryAgentOnAPromptCostsATokenAndCanWin()
+    {
+        foreach (int team in new[] { 1, 5, 10, 50, 0 })
+        {
+            var s = new VaporState(new VaporSave { Team = 1, Hired = 70, Purse = 1000, Luck = LuckFor(3) }); Assert.IsTrue(s.Choose(team)); int n = team == 0 ? 70 : team;
+            Assert.AreEqual(n, s.Bet); Assert.IsFalse(s.Auto); Assert.IsTrue(s.CanPrompt); s.Tick(100); Assert.AreEqual(0, s.Data.Spins); // they wait for you
+            Assert.IsTrue(s.StartSpin()); Assert.AreEqual(1000 - n, s.Purse); s.Choose(1); // too late for this prompt
+            s.Tick(2.1); Assert.AreEqual(3 * n + Math.Floor(n * 4.5 / 40), s.Drafts); s.Tick(100); Assert.AreEqual(1, s.Data.Spins);
+        }
+    }
+
+    [Test] public void ReuseCopiesEveryGame()
+    {
+        for (int level = 0; level <= VaporUpgradeDef.All[(int)VaporUpgrade.Templates].MaxLevel; level++)
+        {
+            int copies = 1 << level; VaporState With(int prize) { var x = new VaporState(new VaporSave { Purse = 100, Luck = LuckFor(prize) }); x.Data.Levels[(int)VaporUpgrade.Templates] = level; return x; }
+            // The same work, but it comes out many times: by hand and from a prompt
+            var s = With(4); for (int i = 0; i < 39; i++) Assert.AreEqual(0, s.Write()); Assert.AreEqual(copies, s.Write()); Assert.AreEqual(0, s.Data.Lines, 1e-9);
+            s = With(4); s.StartSpin(); s.Tick(2.1); Assert.AreEqual(copies, s.Drafts);
+            s = With(-1); s.StartSpin(); s.Tick(2.1); Assert.AreEqual(0, s.Drafts);
+        }
+    }
+
+    [Test] public void AWinIsAgentsTimesPrizeTimesBonus([Values(0, 2)] int reuse, [Values(0, 1)] int memory, [Values(0, 3)] int words)
+    {
+        var s = new VaporState(new VaporSave { Team = 10, Hired = 10, Purse = 100, Luck = LuckFor(2) }); s.Data.Levels[(int)VaporUpgrade.Templates] = reuse; s.Data.Levels[(int)VaporUpgrade.Wins] = words; s.Data.Perks[(int)VaporPerk.Practice] = memory;
+        Assert.IsTrue(s.StartSpin()); double bonus = Math.Pow(2, reuse) * Math.Pow(1.5, memory); int prize = 5 * (1 + words);
+        Assert.AreEqual(prize, s.SpinTimes); Assert.AreEqual(bonus, s.GamesPerAgent, 1e-9); Assert.AreEqual(memory > 0, s.HasSkill); Assert.AreEqual(10 * prize * bonus, s.SpinGames, 1e-6);
+        double written = Math.Floor(10 * s.LinesPerAgent * 3 / VaporState.LinesPerGame + 1e-9) * s.Copies; s.Tick(2.1); Assert.AreEqual(s.SpinGames + written, s.Drafts);
+    }
+
+    [Test] public void TeamsAreNeverLargerThanYouCanPay()
+    {
+        var s = new VaporState(new VaporSave { Team = 1, Hired = 7, Purse = 3, Money = 100 }); Assert.IsFalse(s.Choose(10)); Assert.IsTrue(s.Choose(5)); Assert.AreEqual(3, s.Bet); Assert.IsTrue(s.StartSpin()); Assert.AreEqual(0, s.Purse); s.Tick(3); Assert.IsTrue(s.Stopped);
+        Assert.IsTrue(s.BuyPack()); Assert.AreEqual(25, s.Purse); Assert.AreEqual(5, s.Bet);
+        double[] Teams(double agents) { var x = new VaporState(new VaporSave { Hired = agents }); return Enumerable.Range(0, VaporState.Teams).Select(x.TeamAt).ToArray(); }
+        CollectionAssert.AreEqual(new double[] { 1, 5, 10, 50, 100, 500 }, Teams(0)); CollectionAssert.AreEqual(new double[] { 1, 5, 10, 50, 100, 500 }, Teams(100)); CollectionAssert.AreEqual(new double[] { 50, 100, 500, 1000, 5000, 10000 }, Teams(7000));
+        Assert.IsFalse(new VaporState().Choose(1)); Assert.AreEqual(1, new VaporState().Bet);
+    }
+
+    [Test] public void AgentsMakeCodingFasterAndTheModelMakesPromptsBetter()
+    {
+        VaporState With(int agents, int model) { var s = Rich(new VaporSave { Hired = agents, Luck = 5 }); s.Data.Levels[(int)VaporUpgrade.Model] = model; return s; }
+        Assert.AreEqual(With(5, 0).LinesPerSecond, With(5, 9).LinesPerSecond); Assert.Greater(With(6, 0).LinesPerSecond, With(5, 0).LinesPerSecond); Assert.AreEqual(With(5, 0).Good, With(50, 0).Good);
+        int most = VaporUpgradeDef.All[(int)VaporUpgrade.Model].MaxLevel; Assert.AreEqual(9, most); for (int i = 0; i < most; i++) Assert.Greater(VaporSlots.Good(i + 1), VaporSlots.Good(i));
+        foreach (int model in new[] { 0, 5, 9 }) { var s = With(20, model); double want = s.GamesPerSecond * 20000; s.Tick(20000); Assert.AreEqual(want, s.Drafts, want * .05); }
+    }
+
+    [Test] public void EveryTierStartsWithNone() { foreach (var d in VaporUpgradeDef.All) if (d.Tiers != null) Assert.AreEqual("None", d.Tiers[0]); }
+
+    static VaporState Rich(VaporSave d) { d.Purse = 1e12; d.Team = 0; d.AutoSpin = true; return new VaporState(d); }
 
     [Test] public void AgentsPullTheLeverUntilTheTokensAreGone()
     {
-        var s = Rich(new VaporSave { Hired = 1 }); s.Tick(100); Assert.That(s.Drafts, Is.InRange(9, 10));
-        // Many games in one spin, and none of them is lost
-        s = Rich(new VaporSave { Hired = 298 }); s.Tick(200); Assert.That(s.Drafts, Is.InRange(1970, 2000)); Assert.That(s.Data.Spins, Is.InRange(98, 101));
-        var many = Rich(new VaporSave { Hired = 298 }); for (int i = 0; i < 20000; i++) many.Tick(.01); Assert.That(many.Drafts, Is.InRange(1970, 2000));
-        s = new VaporState(new VaporSave { Hired = 1, Money = 0 }); s.Tick(100); Assert.AreEqual(0, s.Drafts); Assert.IsTrue(s.Stopped);
+        var s = Rich(new VaporSave { Hired = 1, Luck = 9 }); s.Tick(100); Assert.That(s.Data.Spins, Is.InRange(33, 35)); Assert.GreaterOrEqual(s.Drafts, 10);
+        // Many games in one spin, and small steps make as many as a big one
+        s = Rich(new VaporSave { Hired = 298, Luck = 9 }); s.Tick(200); Assert.That(s.Data.Spins, Is.InRange(66, 68)); Assert.Greater(s.Drafts, 1000);
+        var many = Rich(new VaporSave { Hired = 298, Luck = 9 }); for (int i = 0; i < 20000; i++) many.Tick(.01); Assert.AreEqual(s.Drafts, many.Drafts, 1600); // one prompt more or less
+        s = new VaporState(new VaporSave { Hired = 1, AutoSpin = true, Money = 0 }); s.Tick(100); Assert.AreEqual(0, s.Drafts); Assert.IsTrue(s.Stopped);
         // Later the shop helps itself
-        s = new VaporState(new VaporSave { Hired = 1, Money = 1000, Published = 50 }); s.Tick(100); Assert.Greater(s.Drafts, 8); Assert.Less(s.Money, 1000);
-        s = new VaporState(new VaporSave { Hired = 1, Money = 1000, Published = 50, TopUp = false }); s.Tick(100); Assert.AreEqual(0, s.Drafts); Assert.AreEqual(1000, s.Money);
+        s = new VaporState(new VaporSave { Hired = 1, AutoSpin = true, Money = 1000, Published = 50, Luck = 9 }); s.Tick(100); Assert.Greater(s.Drafts, 8); Assert.Less(s.Money, 1000);
+        s = new VaporState(new VaporSave { Hired = 1, AutoSpin = true, Money = 1000, Published = 50, TopUp = false }); s.Tick(100); Assert.AreEqual(0, s.Drafts); Assert.AreEqual(1000, s.Money);
     }
 
     [Test] public void NobodyIsEverStuck()
     {
-        var s = new VaporState(new VaporSave { Money = 0 }); Assert.IsTrue(s.Stopped); Assert.IsFalse(s.BuyPack()); Assert.IsTrue(s.Try()); Assert.AreEqual(10, s.Purse); Assert.IsFalse(s.Try());
+        var s = new VaporState(new VaporSave { Money = 0 }); Assert.IsTrue(s.Stopped); Assert.IsFalse(s.BuyPack()); Assert.IsTrue(s.Try()); Assert.AreEqual(5, s.Purse); Assert.IsFalse(s.Try());
         for (uint luck = 1; luck <= 200; luck++)
         {
             s = new VaporState(new VaporSave { Luck = luck });
-            for (int i = 0; i < 200; i++) { VaporPlan.Act(s); for (int k = 0; k < 20; k++) s.Hurry(); s.Tick(2); }
+            for (int i = 0; i < 200; i++) { VaporPlan.Act(s); for (int k = 0; k < 20; k++) s.Write(); s.Tick(2); for (int k = 0; k < 20; k++) s.Write(); }
             Assert.Greater(s.Published + s.Drafts, 190);
         }
     }
@@ -87,33 +191,33 @@ public class VaporTests
 
     [Test] public void AutoApproveStopsAsking()
     {
-        var s = Rich(new VaporSave { Hired = 28 }); s.Data.Levels[(int)VaporUpgrade.Approval] = 1; // one game per second
+        var s = Rich(new VaporSave { Hired = 28, Luck = 9 }); s.Data.Levels[(int)VaporUpgrade.Approval] = 1;
         for (int i = 0; i < 9; i++) s.Tick(1);
-        Assert.AreEqual(0, s.Published); s.Tick(1.01); Assert.That(s.Published, Is.InRange(8, 10)); long before = s.Published;
-        s.Data.Levels[(int)VaporUpgrade.Approval] = 4; s.Tick(2); Assert.Greater(s.Published, before); Assert.AreEqual(0, s.Drafts);
+        Assert.AreEqual(0, s.Published); s.Tick(1.01); Assert.Greater(s.Published, 0); long before = s.Published;
+        s.Data.Levels[(int)VaporUpgrade.Approval] = 4; s.Tick(30); Assert.Greater(s.Published, before); Assert.AreEqual(0, s.Drafts);
     }
 
     [Test] public void PlayersWaitAWhileButNotForever()
     {
-        var s = Rich(new VaporSave { Hired = 1000 }); s.Tick(15); Assert.IsTrue(s.PlayersWait); s.Publish(); double soon = s.Money;
-        s = Rich(new VaporSave { Hired = 1000 }); s.Tick(100); s.Publish(); Assert.AreEqual(soon, s.Money, 1e-6);
+        var s = Rich(new VaporSave { Hired = 1000, Luck = 9 }); s.Tick(15); Assert.IsTrue(s.PlayersWait); s.Publish(); double soon = s.Money;
+        s = Rich(new VaporSave { Hired = 1000, Luck = 9 }); s.Tick(100); s.Publish(); Assert.AreEqual(soon, s.Money, 1e-6);
     }
 
     [Test] public void NothingFitsBehindTheLastIdAndOneMoreGameEmptiesTheStore()
     {
-        var s = Rich(new VaporSave { Published = VaporState.LastId - 1, Money = 1e9, Hired = 1e6 });
-        s.Tick(100); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(1, s.Data.Spins); Assert.AreEqual(0, s.Hurry()); Assert.AreEqual(1, s.Publish());
-        Assert.IsTrue(s.Full); Assert.AreEqual(0, s.Hurry()); Assert.AreEqual(0, s.Publish()); Assert.AreEqual(0, s.Tick(100)); Assert.AreEqual(VaporState.LastId, s.Published);
+        var s = Rich(new VaporSave { Published = VaporState.LastId - 1, Money = 1e9, Hired = 1e6, Luck = LuckFor(true) });
+        s.Tick(100); Assert.AreEqual(1, s.Drafts); Assert.AreEqual(1, s.Data.Spins); Assert.AreEqual(0, s.Write()); Assert.AreEqual(1, s.Publish());
+        Assert.IsTrue(s.Full); Assert.AreEqual(0, s.Write()); Assert.AreEqual(0, s.Publish()); Assert.AreEqual(0, s.Tick(100)); Assert.AreEqual(VaporState.LastId, s.Published);
         Assert.IsFalse(s.CanBuy(VaporUpgrade.Agents));
         Assert.IsTrue(s.Overflow());
-        Assert.AreEqual(0, s.Published); Assert.AreEqual(VaporState.StartMoney, s.Money); Assert.AreEqual(0, s.Purse); Assert.AreEqual(3, s.LinesPerAgent);
+        Assert.AreEqual(0, s.Published); Assert.AreEqual(VaporState.StartMoney, s.Money); Assert.AreEqual(0, s.Purse); Assert.AreEqual(3 * new VaporState().LinesPerAgent, s.LinesPerAgent);
         Assert.IsFalse(s.Overflow());
     }
 
     [Test] public void GamesWithoutPlayersEarnNothing()
     {
-        var s = Rich(new VaporSave { Hired = 10000, Money = 0 });
-        s.Tick(10); s.Publish(); double money = s.Money; long games = s.Published;
+        var s = Rich(new VaporSave { Hired = 10000, Money = 0, Luck = 9 });
+        s.Tick(30); s.Publish(); double money = s.Money; long games = s.Published;
         Assert.IsTrue(s.TooFewPlayers);
         Assert.Less(money, games * s.Price * .1);
         Assert.AreEqual(money, (s.Data.PlayedByHumans + s.Data.PlayedByBots) * 5, .01);
@@ -134,7 +238,7 @@ public class VaporTests
         s.TryBuy(VaporUpgrade.Players); s.Tick(3);
         var back = UnityEngine.JsonUtility.FromJson<VaporSave>(UnityEngine.JsonUtility.ToJson(s.Data));
         Assert.AreEqual(s.Published, back.Published); Assert.AreEqual(s.Money, back.Money, 1e-3); Assert.AreEqual(s.Data.Hired, back.Hired, 1e-9);
-        CollectionAssert.AreEqual(s.Data.Levels, back.Levels); Assert.AreEqual(2, back.Overflows); Assert.AreEqual(63, back.Seen);
+        CollectionAssert.AreEqual(s.Data.Levels, back.Levels); Assert.AreEqual(2, back.Overflows); Assert.AreEqual(s.Data.Seen, back.Seen);
     }
 
     [Test] public void BugsMakeGamesCheaperUntilSomebodyFixesThem()
@@ -143,18 +247,18 @@ public class VaporTests
         s.Tick(100); Assert.AreEqual(35, s.Data.Bugs, .01); Assert.AreEqual(price * .79, s.Price, .01);
         while (s.Fix()) { }
         Assert.AreEqual(price, s.Price, 1e-9);
-        s.Data.Levels[(int)VaporUpgrade.Testers] = 5; s.Tick(500); Assert.AreEqual(0, s.Data.Bugs);
+        s.Data.Levels[(int)VaporUpgrade.Testers] = 6; s.Tick(500); Assert.AreEqual(0, s.Data.Bugs);
         s.Data.Levels[(int)VaporUpgrade.Testers] = 0; s.Tick(5000); Assert.AreEqual(100, s.Data.Bugs); Assert.Greater(s.Price, 0);
     }
 
     [Test] public void ATrendPaysForAMinuteAndCostsTwoSecondsOfWork()
     {
-        var s = Rich(new VaporSave { Published = 30, Hired = 28 }); double price = s.Price;
+        var s = Rich(new VaporSave { Published = 30, Hired = 28, Luck = LuckFor(true) }); double price = s.Price;
         Assert.IsTrue(s.Follow()); Assert.IsFalse(s.Follow()); Assert.AreEqual(price * 3, s.Price, 1e-9);
         s.Tick(2); Assert.AreEqual(0, s.Drafts);
-        s.Tick(1.5); Assert.AreEqual(1, s.Drafts);
-        s.Tick(57.5); Assert.IsFalse(s.Data.Following); Assert.AreEqual(price, s.Price, 1e-9);
-        s.Data.Levels[(int)VaporUpgrade.Trends] = 4; s.Tick(.1); Assert.IsTrue(s.Data.Following);
+        s.Tick(2.1); Assert.Greater(s.Drafts, 0);
+        s.Tick(56.9); Assert.IsFalse(s.Data.Following); Assert.AreEqual(price, s.Price, 1e-9);
+        s.Data.Levels[(int)VaporUpgrade.Trends] = 5; s.Tick(.1); Assert.IsTrue(s.Data.Following);
         Assert.IsFalse(new VaporState().Follow());
     }
 
@@ -172,7 +276,7 @@ public class VaporTests
         Assert.IsFalse(s.Rewrite()); s.Data.Published = 1000000000; Assert.AreEqual(8, s.RewriteGain);
         Assert.IsTrue(s.Rewrite()); Assert.AreEqual(0, s.Published); Assert.AreEqual(0, s.Agents); Assert.AreEqual(8, s.Data.Experience);
         Assert.IsTrue(s.BuyPerk(VaporPerk.Practice)); Assert.IsTrue(s.BuyPerk(VaporPerk.Practice)); Assert.AreEqual(5, s.Data.Experience);
-        Assert.AreEqual(2.25, s.LinesPerAgent); Assert.IsTrue(s.BuyPerk(VaporPerk.Practice)); Assert.IsFalse(s.BuyPerk(VaporPerk.Practice));
+        Assert.AreEqual(2.25 * new VaporState().LinesPerAgent, s.LinesPerAgent); Assert.IsTrue(s.BuyPerk(VaporPerk.Practice)); Assert.IsFalse(s.BuyPerk(VaporPerk.Practice));
     }
 
     [Test] public void TheGooseSurvivesEverything()
@@ -183,25 +287,23 @@ public class VaporTests
         for (int i = 0; i < 200; i++) { Assert.IsNotEmpty(VaporGoose.Report(i)); Assert.IsNotEmpty(VaporGoose.Mood(i)); if (i > 0) Assert.AreNotEqual(VaporGoose.Report(i - 1), VaporGoose.Report(i)); }
     }
 
-    [Test] public void TheSlotMachineReturnsElevenTenths()
+    [Test] public void TheReelsShowWhatTheOddsPromise([Values(0, 4, 9)] int model)
     {
-        Assert.AreEqual(11 * VaporSlots.Of / 10, VaporSlots.Pays.Zip(VaporSlots.Chances, (p, c) => p * c).Sum());
-        uint luck = 12345; const int n = 2000000; double back = 0; var hits = new int[VaporSlots.Pays.Length];
+        int good = VaporSlots.Good(model); int[] chances = Enumerable.Range(0, VaporSlots.Times.Length).Select(i => VaporSlots.Chance(i, good)).ToArray();
+        Assert.AreEqual(good, chances.Sum()); Assert.AreEqual(VaporSlots.Of - good, VaporSlots.Chance(-1, good)); if (model > 0) Assert.Greater(VaporSlots.Average(good), VaporSlots.Average(VaporSlots.Good(model - 1)));
+        uint luck = 12345; const int n = 2000000; var hits = new int[chances.Length];
         for (int i = 0; i < n; i++)
         {
-            var s = VaporSlots.Draw(ref luck, 1); back += s.Win; bool three = s.A == s.B && s.B == s.C;
+            var s = VaporSlots.Draw(ref luck, good); bool three = s.A == s.B && s.B == s.C;
             if (three != s.Prize >= 0 || three && s.A != s.Prize) Assert.Fail("the reels lie"); if (s.Prize >= 0) hits[s.Prize]++;
         }
-        Assert.AreEqual(1.1, back / n, .012); // four standard errors
-        for (int i = 0; i < hits.Length; i++) { double want = (double)n * VaporSlots.Chances[i] / VaporSlots.Of; Assert.AreEqual(want, hits[i], 4 * Math.Sqrt(want)); }
+        for (int i = 0; i < hits.Length; i++) { double want = (double)n * chances[i] / VaporSlots.Of; Assert.AreEqual(want, hits[i], 4 * Math.Sqrt(want)); }
     }
 
     [Test] public void ASpinGoesOnAfterALoad()
     {
-        var s = new VaporState(new VaporSave { Luck = 1, Purse = 1e6 });
-        do { s.Tick(1); Assert.IsTrue(s.StartSpin()); if (s.SpinWin == 0) s.Tick(20); } while (s.SpinWin == 0);
-        double purse = s.Purse, win = s.SpinWin; s.Tick(5); Assert.AreEqual(purse, s.Purse);
-        s = new VaporState(UnityEngine.JsonUtility.FromJson<VaporSave>(UnityEngine.JsonUtility.ToJson(s.Data))); Assert.IsTrue(s.Reeling); s.Tick(20); Assert.IsFalse(s.Reeling); Assert.AreEqual(purse + win, s.Purse);
+        var s = new VaporState(new VaporSave { Luck = LuckFor(3), Purse = 100, Money = 50 }); Assert.IsTrue(s.StartSpin()); double purse = s.Purse; s.Tick(.5); Assert.AreEqual(0, s.Drafts);
+        s = new VaporState(UnityEngine.JsonUtility.FromJson<VaporSave>(UnityEngine.JsonUtility.ToJson(s.Data))); Assert.IsTrue(s.Reeling); s.Tick(20); Assert.IsFalse(s.Reeling); Assert.AreEqual(3, s.Drafts); Assert.AreEqual(purse, s.Purse);
         double all = s.Money + s.Purse; Assert.IsTrue(s.BuyPack()); Assert.AreEqual(all, s.Money + s.Purse);
         s.Data.Purse = 1e12; while (s.BuyTitle()) { } Assert.AreEqual(VaporSlots.MostTitle, s.Data.PromptTitle);
         s.Data.Published = VaporState.RewriteFrom; Assert.IsTrue(s.Rewrite()); Assert.AreEqual(0, s.Purse); Assert.AreEqual(VaporState.StartMoney, s.Money);
@@ -210,7 +312,18 @@ public class VaporTests
     [Test] public void OldStoresStillOpen()
     {
         var s = new VaporState(UnityEngine.JsonUtility.FromJson<VaporSave>("{\"Published\":5000,\"Money\":70.0,\"Hired\":4.0,\"Levels\":[4,1,0,1,1,0],\"Seen\":31}"));
-        Assert.AreEqual(VaporUpgradeDef.All.Length, s.Data.Levels.Length); Assert.AreEqual(4, s.Data.Perks.Length); Assert.AreEqual(4, s.Level(VaporUpgrade.Agents)); s.Tick(5); s.Publish(); Assert.Greater(s.Published, 5000);
+        Assert.AreEqual(VaporUpgradeDef.All.Length, s.Data.Levels.Length); Assert.AreEqual(4, s.Data.Perks.Length); Assert.AreEqual(4, s.Level(VaporUpgrade.Agents)); Assert.IsTrue(s.Auto); Assert.AreEqual(4, s.Wanted); s.Tick(60); s.Publish(); Assert.Greater(s.Published, 5000);
+    }
+
+    [Test] public void EveryUpgradeKeepsItsLevelInAnOlderStore()
+    {
+        // The list and the enum have the same order
+        foreach (var (u, name) in new[] { (VaporUpgrade.Completion, "Autocompletion agent"), (VaporUpgrade.Agents, "Coding agent"), (VaporUpgrade.Model, "Better model"), (VaporUpgrade.Managers, "Manager agent"), (VaporUpgrade.Templates, "Reuse"), (VaporUpgrade.Wins, "Magic words"), (VaporUpgrade.Players, "Players"), (VaporUpgrade.Reviews, "Reviews"), (VaporUpgrade.Testers, "Test agent"), (VaporUpgrade.Trends, "Trend agent"), (VaporUpgrade.Approval, "Auto-approve") }) Assert.AreEqual(name, VaporUpgradeDef.All[(int)u].Name);
+        VaporSave Load(string json) => UnityEngine.JsonUtility.FromJson<VaporSave>(json).Repair();
+        var ten = Load("{\"Levels\":[1,2,3,4,5,6,3,2,1,6],\"Seen\":529}"); CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 4, 6, 5, 6, 3, 2, 1 }, ten.Levels); Assert.AreEqual((1 | 16 | 32) << 1, ten.Seen);
+        var nine = Load("{\"Levels\":[1,2,3,4,5,6,3,2,1],\"Seen\":511}"); CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 4, 0, 5, 6, 3, 2, 1 }, nine.Levels); Assert.AreEqual((1023 - 16) << 1, nine.Seen);
+        var ordered = Load("{\"Levels\":[1,2,3,4,6,5,6,3,2,1],\"Seen\":49,\"Order\":1}"); CollectionAssert.AreEqual(ten.Levels, ordered.Levels); Assert.AreEqual(ten.Seen, ordered.Seen);
+        var again = Load(UnityEngine.JsonUtility.ToJson(ten)); CollectionAssert.AreEqual(ten.Levels, again.Levels); Assert.AreEqual(ten.Seen, again.Seen); // only once
     }
 
     [Test] public void GamesKeepTheirNames()
