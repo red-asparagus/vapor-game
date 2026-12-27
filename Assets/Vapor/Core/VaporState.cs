@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace VaporStore.Core
 {
-    public enum VaporUpgrade { Agents, Model, Managers, Templates, Players, Reviews, Testers, Trends, Approval }
+    public enum VaporUpgrade { Completion, Agents, Model, Managers, Templates, Wins, Players, Reviews, Testers, Trends, Approval }
     /// Bought with experience; they stay after a rewrite.
     public enum VaporPerk { Practice, Linter, TrendSense, Fans }
 
@@ -13,7 +13,7 @@ namespace VaporStore.Core
     {
         public long Published;
         public double Money = VaporState.StartMoney, Lines, Hired, Attention, PlayedByHumans, PlayedByBots, Seconds;
-        public int[] Levels = new int[9];
+        public int[] Levels = new int[11];
         public long Drafts; // finished, but nobody clicked Publish yet
         public List<long> Early = new List<long>(); // published before older games that still wait
         public double ApprovalWait;
@@ -26,23 +26,37 @@ namespace VaporStore.Core
         public int Goose; // reports about the goose so far; a rewrite does not remove it
         public uint Luck; // where the slot machine goes on; never 0
         public double Purse; // tokens you have now
-        public long Spins; public double Tokens, TokensBack, TokensSold, PromptSeconds; // everything that was ever bet, won, bought, and waited for
+        public long Spins; public double Tokens, TokensSold, PromptSeconds; // everything that was ever spent, bought, and waited for
         public bool Reeling; public double SpinTime, SpinRest, SpinBet; // the spin that makes the next games
         public int Prize = -1, FaceA, FaceB, FaceC; // what it will show; decided at its start
         public int PromptTitle, Trials;
+        public bool Broken; // your last prompt was bad, and nobody has made a game since
         public bool TopUp = true; // the shop did not ask
+        public double Team = -1; public bool AutoSpin; // how many agents you put on a prompt, 0 for all of them, -1 before anybody could choose; and whether they pull the lever themselves
+
+        public int Order; // of the levels: 0 while the magic words are still the last upgrade, 1 before autocompletion became the first
+        /// Magic words moved from the end to the place after Reuse.
+        void Reorder()
+        {
+            const int from = 9, to = 4, before = (1 << to) - 1; int words = Levels[from];
+            Array.Copy(Levels, to, Levels, to + 1, from - to); Levels[to] = words;
+            Seen = Seen & before | (Seen >> from & 1) << to | (Seen & (1 << from) - 1 & ~before) << 1;
+        }
 
         /// Stores from older versions of the game know fewer upgrades.
         public VaporSave Repair()
         {
             if (Early == null || Early.Count > Published) Early = new List<long>();
             if (Luck == 0) Luck = (uint)Guid.NewGuid().GetHashCode() | 1;
-            Array.Resize(ref Levels, 9); Array.Resize(ref Perks, 4);
+            if (Team < 0) { AutoSpin |= Hired >= 1; Team = Hired >= 1 ? 0 : 1; } // in older stores all agents did it alone, and they go on
+            if (Order < 1) { Array.Resize(ref Levels, 10); Reorder(); }
+            Array.Resize(ref Levels, 11); if (Order < 2) { Order = 2; Array.Copy(Levels, 0, Levels, 1, 10); Levels[0] = 0; Seen <<= 1; }
+            Array.Resize(ref Perks, 4);
             TrendNoun = Math.Max(0, Math.Min((int)VaporDesign.Nouns - 1, TrendNoun)); TrendGenre = Math.Max(0, Math.Min((int)VaporDesign.Genres - 1, TrendGenre)); return this;
         }
     }
 
-    /// One thing to buy. Tiers have names; the others are simply counted.
+    /// One thing to buy. Tiers have names, and the first one is always that you have none; the others are simply counted.
     public sealed class VaporUpgradeDef
     {
         public readonly string Name, Effect;
@@ -52,25 +66,29 @@ namespace VaporStore.Core
 
         public int MaxLevel => Tiers == null ? int.MaxValue : Tiers.Length - 1;
 
-        /// In the order of the enum.
+        /// In the order of the enum: whoever moves one here has to move it there too.
         public static readonly VaporUpgradeDef[] All =
         {
-            new VaporUpgradeDef("Coding agent", "pulls the lever all day, asks no questions", 15, 1.225),
-            new VaporUpgradeDef("Faster model", "agents write twice as fast", 150, 6.3, new[]
-                { "Autocomplete", "Intern 1", "Intern 2 Turbo", "Junior Pro", "Senior Mini", "Senior Max", "Genius 5 Final", "Genius 5 Final v2", "The Last Model" }),
-            new VaporUpgradeDef("Manager agent", "hires free agents every 10 seconds", 3000, 5),
-            new VaporUpgradeDef("Reuse", "half as much code per game", 400, 9.8, new[]
-                { "Written from scratch", "Copy and paste", "New colours", "New title", "One new letter in the title", "Same game, new price", "Same game, new ID", "Only an ID" }),
-            new VaporUpgradeDef("Players", "3 times more games get played", 600, 8.1, new[]
-                { "Humans", "Humans with free weekends", "Players who click anything", "Agents that play", "Agents that play and like it", "A data centre of fans", "Simulated teenagers", "Games that play games" }),
-            new VaporUpgradeDef("Reviews", "games sell for twice the price", 1000, 9.4, new[]
-                { "No reviews", "A review by your mother", "Reviews by agents", "Mostly positive agents", "Very positive agents", "Agents that cry at the ending", "Game of the second" }),
+            new VaporUpgradeDef("Autocompletion agent", "lines per click", 25, 5, new[]
+                { "None", "Finishes your words", "Finishes your lines", "Finishes your coffee" }),
+            new VaporUpgradeDef("Coding agent", "makes coding faster, joins your prompts", 15, 1.32),
+            new VaporUpgradeDef("Better model", "better odds of a good prompt", 150, 5.5, new[]
+                { "None", "Parrot", "Intern 1", "Intern 2 Turbo", "Junior Pro", "Senior Mini", "Senior Max", "Genius 5 Final", "Genius 5 Final v2", "The Last Model" }),
+            new VaporUpgradeDef("Manager agent", "hires free agents every 10 seconds", 3000, 7),
+            new VaporUpgradeDef("Reuse", "copies of every game", 400, 9.2, new[]
+                { "None", "Copy and paste", "New colours", "New title", "One new letter in the title", "Same game, new price", "Same game, new ID", "Only an ID" }),
+            new VaporUpgradeDef("Magic words", "bigger wins", 800, 17, new[]
+                { "None", "Please", "Please, in capitals", "You are an expert", "Think step by step", "I will tip you $200", "Make no mistakes" }),
+            new VaporUpgradeDef("Players", "3 times more games get played", 600, 7.7, new[]
+                { "None", "Humans with free weekends", "Players who click anything", "Agents that play", "Agents that play and like it", "A data centre of fans", "Simulated teenagers", "Games that play games" }),
+            new VaporUpgradeDef("Reviews", "games sell for twice the price", 1000, 8.6, new[]
+                { "None", "A review by your mother", "Reviews by agents", "Mostly positive agents", "Very positive agents", "Agents that cry at the ending", "Game of the second" }),
             new VaporUpgradeDef("Test agent", "fixes bugs that other agents wrote", 2500, 6, new[]
-                { "Players are the testers", "Works on my machine", "Tests that always pass", "Tests that test the tests", "Bugs renamed to features", "Nobody can prove a bug" }),
+                { "None", "Players are the testers", "Works on my machine", "Tests that always pass", "Tests that test the tests", "Bugs renamed to features", "Nobody can prove a bug" }),
             new VaporUpgradeDef("Trend agent", "switches to new trends for you", 5000, 6, new[]
-                { "You read the news", "Reads last week's news", "Reads the headlines", "Reads only the numbers", "Invents the trends" }),
+                { "None", "You read the news", "Reads last week's news", "Reads the headlines", "Reads only the numbers", "Invents the trends" }),
             new VaporUpgradeDef("Auto-approve", "publishes without asking you", 120, 6, new[]
-                { "Asks every time", "Allow once", "Allow for this session", "Allow always", "Stopped asking" }),
+                { "None", "Allow once", "Allow for this session", "Allow always", "Stopped asking" }),
         };
     }
 
@@ -81,27 +99,26 @@ namespace VaporStore.Core
         /// In the order of the enum.
         public static readonly VaporPerkDef[] All =
         {
-            new VaporPerkDef("Muscle memory", "50% more code from everybody"), new VaporPerkDef("Strict linter", "20% fewer new bugs"),
+            new VaporPerkDef("Muscle memory", "50% more code from agents"), new VaporPerkDef("Strict linter", "20% fewer new bugs"),
             new VaporPerkDef("Trend sense", "a fresh trend pays 0.5x more"), new VaporPerkDef("Loyal fans", "50% more games get played"),
         };
     }
 
-    /// The rules of Vapor: code becomes games, played games become money, money becomes more code.
+    /// The rules of Vapor: prompts and code become games, played games become money, money becomes more code.
     public sealed class VaporState
     {
         public const long LastId = uint.MaxValue; // 4,294,967,295. ID 0 belongs to the store itself.
-        const double LinesFromScratch = 30, FirstPrice = 5, HumanAttention = 2, HireSeconds = 10, OverflowBonus = 3;
+        const double FirstPrice = 5, HumanAttention = 1, HireSeconds = 10, OverflowBonus = 3;
         public const long TrendsFrom = 25, BugsFrom = 100, SaleFrom = 1000, RewriteFrom = 1000000;
         public const double TrendSeconds = 60, SaleSeconds = 12, SaleWaitSeconds = 90, SwitchSeconds = 2, MostBugs = 100;
-        const double BugsPerSecond = .35, FixesPerTester = .08, BugsPerFix = 5, BugDamage = .006, SalePlayers = 4;
+        const double BugsPerSecond = .35, FixesPerTester = .07, BugsPerFix = 5, BugDamage = .006, SalePlayers = 4;
         public const double SalePrice = .5;
         const int OverflowExperience = 12;
-        /// You always have one agent of your own; it works as fast as two.
-        const double Assistant = 2;
+        const double AgentLines = 1.5;
         /// Players wait this long for something new.
         public const double Patience = 15;
         static readonly double[] ApprovalSeconds = { double.PositiveInfinity, 10, 5, 2, 0 };
-        static readonly double[] TrendReaction = { double.PositiveInfinity, 25, 12, 4, 0 };
+        static readonly double[] TrendReaction = { double.PositiveInfinity, 40, 25, 12, 4, 0 };
 
         public readonly VaporSave Data;
         public VaporState(VaporSave data = null) => Data = (data ?? new VaporSave()).Repair();
@@ -113,16 +130,34 @@ namespace VaporStore.Core
 
         public double Agents => Math.Floor(Data.Hired);
         /// Late in the game a purchase is a whole team.
-        public double AgentsPerHire => Math.Max(1, Math.Floor(Agents * .1));
+        public double AgentsPerHire => Math.Max(1, Math.Floor(Agents * .06));
         /// What one manager hires every ten seconds.
         public double HiresPerManager => Math.Max(1, Agents * .002);
         /// What the store remembers from its earlier lives.
         double Skill => Math.Pow(OverflowBonus, Data.Overflows) * Math.Pow(1.5, Perk(VaporPerk.Practice));
-        public double LinesPerAgent => Math.Pow(2, Level(VaporUpgrade.Model)) * Skill;
-        public double LinesPerSecond => (Assistant + Agents) * LinesPerAgent;
-        public double LinesPerGame => LinesFromScratch / Math.Pow(2, Level(VaporUpgrade.Templates));
-        public double GamesPerSecond => LinesPerSecond / LinesPerGame;
-        public double LinesPerClick => Math.Max(2 * Skill, LinesPerSecond * .03);
+        public double LinesPerAgent => AgentLines * Skill;
+        /// What the agents on the prompt write.
+        public double LinesPerSecond => Wanted * LinesPerAgent;
+        public const double LinesPerGame = 40;
+        /// Every game that is made comes out so many times, with another colour or title.
+        public long Copies => CopiesAt(Level(VaporUpgrade.Templates));
+        public static long CopiesAt(int level) => 1L << level;
+        /// Good prompts of 10,000.
+        public int Good => VaporSlots.Good(Level(VaporUpgrade.Model));
+        /// Every prize is so many times larger.
+        public int WinBonus => WinBonusAt(Level(VaporUpgrade.Wins));
+        public static int WinBonusAt(int level) => 1 + level;
+        /// Whether anything besides Reuse makes more games per agent.
+        public bool HasSkill => Skill > 1;
+        /// A good prompt makes this many games for every agent on it, and a lucky one many times more. Each of them has its copies.
+        public double GamesPerAgent => Skill * Copies;
+        /// What they write during one spin. These games come out whatever the reels say.
+        double WrittenPerAgent => HasAgents ? LinesPerAgent * CycleSeconds / LinesPerGame * Copies : 0;
+        const double CycleSeconds = SpinSeconds + RestSeconds;
+        public double GamesPerSecond => Wanted * (WrittenPerAgent + GamesPerAgent * WinBonus * VaporSlots.Average(Good)) / CycleSeconds;
+        /// What you write yourself. Only autocompletion makes this more.
+        public int LinesPerClick => LinesAt(Level(VaporUpgrade.Completion));
+        public static int LinesAt(int level) => 1 + level;
         /// How many new games per second somebody has time for.
         public double GamesPlayedPerSecond => HumanAttention * Math.Pow(3, Level(VaporUpgrade.Players)) * Math.Pow(1.5, Perk(VaporPerk.Fans)) * (OnSale ? SalePlayers : 1);
         /// The price before bugs, trends and sales change it.
@@ -162,34 +197,48 @@ namespace VaporStore.Core
             if (Data.TrendAge >= TrendReaction[Level(VaporUpgrade.Trends)]) Follow();
         }
 
-        // Every game comes out of the slot machine. A spin takes tokens, and lasts until its game is written; many agents make many games in one spin.
-        public const double StartMoney = 10, SpinSeconds = 1.4, RestSeconds = .6;
-        /// The part of what its games will earn that a spin costs. The reels return 110% of it, so tokens decide about luck, not about the pace.
-        const double BetShare = .4;
-        public const int SpinsPerPack = 10, SpinsPerTrial = 5; public const long TopUpFrom = 50;
+        // Every prompt is a gamble, and you choose how many agents to put on it. Each of them costs one token. A good prompt makes games for every agent on it, a bad one makes none. What anybody writes is never lost.
+        public const double StartMoney = 10, SpinSeconds = 2, RestSeconds = 1;
+        const double SmallestPack = 10, SpinsPerPack = 5; public const double TrialTokens = 5; public const long TopUpFrom = 50;
 
-        /// Agents pull the lever themselves.
-        public bool Auto => Agents >= 1;
+        public bool HasAgents => Agents >= 1;
+        /// Agents pull the lever themselves, if you let them.
+        public bool Auto => HasAgents && Data.AutoSpin;
         public bool Reeling => Data.Reeling;
         public double Purse => Data.Purse;
         bool Room => Published + Drafts < LastId;
-        /// Tokens for one spin.
-        public double Bet
-        {
-            get { const double cycle = SpinSeconds + RestSeconds; return Math.Max(1, Math.Floor(BetShare * ListPrice * Math.Min(Math.Max(1, GamesPerSecond * cycle), GamesPlayedPerSecond * cycle))); }
-        }
-        public bool CanSpin => !Reeling && Room && (Purse >= Bet || ToppedUp && (CanBuyPack || CanTry));
-        /// Nothing is made any more until somebody gets tokens.
+        /// The agents you want on every prompt. Without any, you do it yourself.
+        public double Wanted => !HasAgents ? 1 : Data.Team <= 0 ? Agents : Math.Min(Data.Team, Agents);
+        /// The agents on the next prompt, and its price: a token for each. Fewer when there are not enough tokens.
+        public double Bet => Math.Max(1, Math.Min(Wanted, Math.Floor(Purse + (ToppedUp ? Data.Money : 0))));
+
+        /// The teams you can choose: 1, 5, 10, 50, 100... The largest ones you have agents for, and one more to look forward to.
+        public const int Teams = 6;
+        static double TeamSize(int i) => Math.Pow(10, (i + 1) / 2) / (i % 2 == 1 ? 2 : 1);
+        public double TeamAt(int slot) { int have = 0; while (TeamSize(have + 1) <= Agents) have++; return TeamSize(Math.Max(0, have - Teams + 2) + slot); }
+        /// 0 is everybody.
+        public bool Choose(double team) { if (Full || !HasAgents || team > Agents) return false; Data.Team = team; return true; }
+
+        public bool CanSpin => !Reeling && Room && (Purse >= 1 || ToppedUp && (CanBuyPack || CanTry));
+        /// Whether you can pull the lever. Agents do it themselves.
+        public bool CanPrompt => CanSpin && !Auto;
+        /// Nothing is made any more until somebody gets tokens, or writes code by hand.
         public bool Stopped => !Full && Room && !Reeling && !CanSpin;
-        public double SpinProgress => !Reeling ? 0 : Math.Min(1, Math.Min(Data.SpinTime / SpinSeconds, Data.Lines / LinesPerGame));
+        public double SpinProgress => !Reeling ? 0 : Math.Min(1, Data.SpinTime / SpinSeconds);
+
+        public bool Broken => Data.Broken;
+        /// Always, also without money and tokens.
+        public bool CanWrite => !Full && Room;
+        public double WriteProgress => Math.Min(1, Data.Lines / LinesPerGame);
 
         /// A token always costs $1. Nobody buys it back: tokens are good for spins, and for believing in a strategy.
-        public double Pack => Math.Floor(Math.Min(SpinsPerPack * Bet, Data.Money));
-        public bool CanBuyPack => !Full && Data.Money >= Bet;
+        public double Pack => Math.Floor(Math.Min(FullPack, Data.Money));
+        public double FullPack => Math.Max(SmallestPack, SpinsPerPack * Wanted);
+        public bool CanBuyPack => !Full && Data.Money >= 1;
         public bool BuyPack() { if (!CanBuyPack) return false; double pack = Pack; Data.Money -= pack; Data.Purse += pack; Data.TokensSold += pack; return true; }
         /// Whoever has nothing left gets a free trial, again and again. It is too small to live from it.
-        public bool CanTry => !Full && !Reeling && Drafts == 0 && Data.Money < Bet && Purse < Bet;
-        public bool Try() { if (!CanTry) return false; Data.Purse += SpinsPerTrial * Bet; Data.Trials++; return true; }
+        public bool CanTry => !Full && !Reeling && Drafts == 0 && Data.Money < 1 && Purse < 1;
+        public bool Try() { if (!CanTry) return false; Data.Purse += TrialTokens; Data.Trials++; return true; }
 
         /// The shop buys for you when you run out. Everybody gets this after a while.
         public bool HasTopUp => Published >= TopUpFrom || Data.Rewrites + Data.Overflows > 0;
@@ -200,34 +249,43 @@ namespace VaporStore.Core
             if (!CanSpin) return false;
             if (Purse < Bet && !BuyPack()) Try();
             double bet = Bet; if (Purse < bet) return false;
-            Data.Purse -= bet; Data.Tokens += bet; Data.Spins++; var spin = VaporSlots.Draw(ref Data.Luck, bet);
+            Data.Purse -= bet; Data.Tokens += bet; Data.Spins++; var spin = VaporSlots.Draw(ref Data.Luck, Good); Data.Broken = false;
             Data.SpinBet = bet; Data.Prize = spin.Prize; Data.FaceA = spin.A; Data.FaceB = spin.B; Data.FaceC = spin.C; Data.SpinTime = Data.SpinRest = 0; Data.Reeling = true; return true;
         }
-        /// What the last spin paid, or this one will pay.
-        public double SpinWin => Data.Prize < 0 ? 0 : Data.SpinBet * VaporSlots.Pays[Data.Prize];
+        /// How many times the games of the last prompt came out, or of this one will.
+        public int SpinTimes => Data.Prize < 0 ? 0 : VaporSlots.Times[Data.Prize] * WinBonus;
+        /// The games that its prize makes.
+        public long SpinGames => (long)Math.Min(Math.Floor(Data.SpinBet * GamesPerAgent * SpinTimes + 1e-9), LastId);
 
-        /// The reels stand still: tokens for you, games for the world.
+        /// The reels stand still: the games that the agents wrote, and more if the prompt was good.
         long FinishSpin()
         {
-            Data.Reeling = false; Data.SpinRest = RestSeconds; Data.Purse += SpinWin; Data.TokensBack += SpinWin;
-            double lines = LinesPerGame; long made = Auto ? (long)Math.Max(1, Math.Min(Math.Floor(Data.Lines / lines + 1e-9), LastId)) : 1;
-            made = Math.Min(made, LastId - Data.Published - Data.Drafts); Data.Drafts += made;
-            Data.Lines = Auto && Room ? Math.Max(0, Data.Lines - made * lines) : 0; return made;
+            Data.Reeling = false; Data.SpinRest = RestSeconds; if (HasAgents) Data.Lines += Data.SpinBet * LinesPerAgent * CycleSeconds;
+            long made = Make(TakeWritten() + SpinGames); Data.Broken = made == 0; return made;
         }
+
+        /// All games for which there is enough code, with their copies.
+        long TakeWritten()
+        {
+            double games = Math.Floor(Data.Lines / LinesPerGame + 1e-9);
+            Data.Lines = Math.Max(0, Data.Lines - games * LinesPerGame); return (long)Math.Min(games * Copies, LastId);
+        }
+
+        long Make(long games) { games = Math.Min(games, LastId - Published - Drafts); Data.Drafts += games; if (!Room) Data.Lines = 0; return games; }
 
         /// The agents work for this long. Returns the number of finished games.
         long Work(double time)
         {
-            long made = 0; double speed = LinesPerSecond;
+            long made = 0;
             while (true)
             {
                 if (!Reeling)
                 {
-                    double rest = Math.Min(Data.SpinRest, time); Data.SpinRest -= rest; time -= rest; if (Auto && Room) Data.Lines += speed * rest;
+                    double rest = Math.Min(Data.SpinRest, time); Data.SpinRest -= rest; time -= rest;
                     if (time <= 0 || !Auto || !StartSpin()) return made;
                 }
-                double need = Math.Max(0, Math.Max(SpinSeconds - Data.SpinTime, (LinesPerGame - Data.Lines) / speed)), step = Math.Min(need, time);
-                Data.Lines += speed * step; Data.SpinTime += step; Data.PromptSeconds += step; time -= step;
+                double need = Math.Max(0, SpinSeconds - Data.SpinTime), step = Math.Min(need, time);
+                Data.SpinTime += step; Data.PromptSeconds += step; time -= step;
                 if (step < need) return made;
                 made += FinishSpin();
             }
@@ -256,7 +314,7 @@ namespace VaporStore.Core
         {
             Data.Published = 0; Data.Money = StartMoney; Data.Lines = Data.Hired = Data.Attention = Data.PlayedByHumans = Data.PlayedByBots = 0;
             Data.Drafts = 0; Data.Early.Clear(); Data.ApprovalWait = 0; Data.Bugs = Data.TrendAge = Data.Pause = Data.SaleLeft = Data.SaleWait = 0; Data.Following = false;
-            Data.Purse = Data.SpinTime = Data.SpinRest = Data.SpinBet = 0; Data.Reeling = false; Data.Prize = -1; Data.PromptTitle = 0;
+            Data.Broken = false; Data.Purse = Data.SpinTime = Data.SpinRest = Data.SpinBet = 0; Data.Reeling = false; Data.Prize = -1; Data.PromptTitle = 0; if (Data.Team > 0) Data.Team = 1;
             Array.Clear(Data.Levels, 0, Data.Levels.Length);
         }
         public double MoneyPerSecond => Full ? 0 : Math.Min(GamesPerSecond, GamesPlayedPerSecond) * Price;
@@ -288,8 +346,13 @@ namespace VaporStore.Core
         public bool PlayersWait => Drafts > 0 && Data.Attention >= MostAttention * .99;
         double MostAttention => Math.Max(3, GamesPlayedPerSecond * Patience);
 
-        /// The player tells the agent to work faster. Returns the number of finished games.
-        public long Hurry() { if (Full || !Reeling && !Auto || Stopped) return 0; Data.Lines += LinesPerClick; return Work(0); }
+        /// The player writes code, lol. Returns the number of finished games.
+        public long Write()
+        {
+            if (!CanWrite) return 0;
+            Data.Lines += LinesPerClick;
+            long games = TakeWritten(); if (games > 0) Data.Broken = false; return Make(games);
+        }
 
         public long Tick(double seconds)
         {
@@ -327,7 +390,7 @@ namespace VaporStore.Core
             double humans = Math.Min(played, played * HumanAttention / GamesPlayedPerSecond);
             Data.PlayedByHumans += humans; Data.PlayedByBots += played - humans;
             Data.Money += played * Price;
-            if (Full) { Data.Lines = 0; Data.Reeling = false; }
+            if (Full) { Data.Lines = 0; Data.Reeling = Data.Broken = false; }
             return made;
         }
 
@@ -348,7 +411,10 @@ namespace VaporStore.Core
         {
             if (s.Drafts > 0) s.Publish();
             if (s.Stopped && !s.BuyPack()) s.Try();
-            if (!s.Auto && s.Data.SpinRest <= 0) s.StartSpin();
+            s.Data.AutoSpin = true; if (!s.Auto && s.Data.SpinRest <= 0) s.StartSpin();
+            // As many agents as the players pay for
+            double most = s.GamesPlayedPerSecond * s.Price, team = 1; for (int i = 0; i < VaporState.Teams; i++) if (s.TeamAt(i) <= most) team = Math.Max(team, s.TeamAt(i));
+            s.Choose(s.Agents <= most ? 0 : Math.Min(team, s.Agents));
             if (s.Data.Bugs >= 15) s.Fix();
             if (s.CanFollow && s.Hype > 1.5) s.Follow();
             if (s.CanSell && s.GamesPerSecond > s.GamesPlayedPerSecond * 3) s.StartSale();
@@ -364,8 +430,10 @@ namespace VaporStore.Core
                 double gain;
                 switch (u)
                 {
+                    case VaporUpgrade.Completion: double line = 5 / VaporState.LinesPerGame * s.Copies; gain = Math.Max(.05, Math.Log(1 + line / (s.GamesPerSecond + line * s.LinesPerClick))); break; // for five clicks a second; later it is cheap
                     case VaporUpgrade.Agents: gain = Math.Log(1 + s.AgentsPerHire / (s.Agents + 2)); break;
-                    case VaporUpgrade.Model: gain = Math.Log(2); break;
+                    case VaporUpgrade.Model: gain = Math.Log((.1 + VaporSlots.Average(VaporSlots.Good(s.Level(u) + 1))) / (.1 + VaporSlots.Average(s.Good))); break;
+                    case VaporUpgrade.Wins: gain = Math.Log((double)(s.WinBonus + 1) / s.WinBonus); break;
                     case VaporUpgrade.Templates: gain = Math.Log(2); break;
                     case VaporUpgrade.Managers: gain = Math.Log(1 + 18 * s.HiresPerManager / Math.Max(s.Agents, 1)); break; // worth three minutes of hiring
                     case VaporUpgrade.Players: gain = s.GamesPerSecond > s.GamesPlayedPerSecond * .7 ? Math.Log(3) : 0; break;

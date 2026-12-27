@@ -29,9 +29,9 @@ namespace VaporStore
         public const float WordsEvery = .1f;
 
         // Sizes in units of a screen that is 1080 high
-        const float TitleHigh = 36, StatusHigh = 26, ActivityWide = 56, SideWide = 400, PanelHigh = 214, TabHigh = 36, CrumbHigh = 24, StoreWide = VaporStorePage.Wide, TipWide = 560, CardHigh = 98, StatsWide = 370, ProblemsWide = 470;
+        const float TitleHigh = 36, StatusHigh = 26, ActivityWide = 56, SideWide = 400, PanelHigh = 214, TabHigh = 36, CrumbHigh = 24, StoreWide = VaporStorePage.Wide, TipWide = 560, CardHigh = 82, CardGap = 1, StatsWide = 370, ProblemsWide = 470;
         const int LogoIcon = 40, SteamIcon = 136, LogLines = 8;
-        static readonly int[] UpgradeIcons = { 42, 43, 44, 45, 46, 47, 28, 37, 34 }, PerkIcons = { 11, 28, 37, 46 }, ViewIcons = { 42, 45, 27, 131 };
+        static readonly int[] UpgradeIcons = { 105, 42, 43, 44, 45, 65, 46, 47, 28, 37, 34 }, PerkIcons = { 11, 28, 37, 46 }, ViewIcons = { 42, 45, 27, 131 };
         static readonly string[] ViewNames = { "EXTENSIONS: MARKETPLACE", "SOURCE CONTROL: REWRITE", "EXPLORER: JUST RELEASED", "RUN AND DEBUG: THE ODDS" };
         static readonly string[] Languages = { "Rust", "Go", "Zig", "Rust again", "a language made by agents", "assembly, for the climate", "plain English", "interpretive dance", "soup" };
         static CultureInfo Us => Numbers;
@@ -40,7 +40,8 @@ namespace VaporStore
         static readonly Color Editor = Hex(0x1E1E1E), Side = Hex(0x252526), Bar = Hex(0x333333), TitleBar = Hex(0x3C3C3C), TabOff = Hex(0x2D2D2D), Line = Hex(0x454545), Hover = Hex(0x37373D), Off = Hex(0x3A3D41),
             Words1 = Hex(0xCCCCCC), Dim = Hex(0x858585), Blue = Hex(0x007ACC), ButtonBlue = Hex(0x0E639C), Green = Hex(0x89D185), Yellow = Hex(0xFFD866), Red = Hex(0xF48771), Purple = Hex(0x8A3FA8), Orange = Hex(0xCC6633);
         /// One colour for every upgrade.
-        static readonly Color[] Accents = { Hex(0x8E5BF0), Hex(0xD9691A), Hex(0x0F9A9E), Hex(0x3F9E35), Hex(0xD93A86), Hex(0xB98200), Hex(0x2B7DE0), Hex(0xC2413B), Hex(0x2EA043) };
+        static readonly int[] CardAccents = { 10, 0, 1, 2, 3, 9, 4, 5, 6, 7, 8 };
+        static readonly Color[] Accents = { Hex(0x8E5BF0), Hex(0xD9691A), Hex(0x0F9A9E), Hex(0x3F9E35), Hex(0xD93A86), Hex(0xB98200), Hex(0x2B7DE0), Hex(0xC2413B), Hex(0x2EA043), Hex(0xB5479E), Hex(0x5F7A94) };
 
         static readonly string[] Units = { "", "K", "M", "B", "T", "Qa", "Qi" }, UkrainianUnits = { "", "\u00A0тис.", "\u00A0млн", "\u00A0млрд", "\u00A0трлн", "\u00A0квдрлн", "\u00A0квнтлн" };
         public static string Short(double v)
@@ -164,7 +165,7 @@ namespace VaporStore
             for (int i = 0; i < views.Length; i++) views[i] = Box(side, Side, TopLeft, 0, -96, SideWide, high - 96).transform;
 
             cards = new Card[VaporUpgradeDef.All.Length];
-            for (int i = 0; i < cards.Length; i++) cards[i] = MakeCard(views[0], icons, UpgradeIcons[i], -i * (CardHigh + 4), Accents[i]);
+            for (int i = 0; i < cards.Length; i++) cards[i] = MakeCard(views[0], icons, UpgradeIcons[i], -i * (CardHigh + CardGap), Accents[CardAccents[i]]);
 
             rewriteInfo = Words(views[1], 17, TextAnchor.UpperLeft, Words1, TopLeft, 18, -4, 366, 270);
             rewrite = Box(views[1], ButtonBlue, TopLeft, 18, -282, 364, 46); rewriteText = Fit(Fill(Words(rewrite.transform, 18, TextAnchor.MiddleCenter, Color.white, Mid, 0, 0, 0, 0), 4, 0, 4, 0), 12);
@@ -183,11 +184,11 @@ namespace VaporStore
         static Card MakeCard(Transform parent, Texture icons, int icon, float y, Color accent)
         {
             var b = Box(parent, Side, TopLeft, 0, y, SideWide, CardHigh); var t = b.transform; Box(t, accent, TopLeft, 0, -4, 3, CardHigh - 8);
-            var c = new Card { Back = b, Icon = Ui.Icon(t, icons, icon, TopLeft, new Vector2(12, -12), 66) };
-            c.Title = Words(t, 19, TextAnchor.MiddleLeft, Color.white, TopLeft, 90, -4, 300, 26, true);
-            c.Tier = Fit(Words(t, 16, TextAnchor.MiddleLeft, Color.Lerp(accent, Color.white, .5f), TopLeft, 90, -29, 302, 36), 12);
-            c.Effect = Fit(Words(t, 15, TextAnchor.MiddleLeft, Dim, TopLeft, 90, -63, 152, 32), 11);
-            c.Button = Box(t, ButtonBlue, LowRight, -10, 6, 140, 27); c.Price = Fit(Fill(Words(c.Button.transform, 16, TextAnchor.MiddleCenter, Color.white, Mid, 0, 0, 0, 0), 3, 0, 3, 0), 10);
+            var c = new Card { Back = b, Icon = Ui.Icon(t, icons, icon, TopLeft, new Vector2(13, -9), 64) };
+            c.Title = Words(t, 19, TextAnchor.MiddleLeft, Color.white, TopLeft, 90, -1, 300, 26, true);
+            c.Tier = Fit(Words(t, 16, TextAnchor.MiddleLeft, Color.Lerp(accent, Color.white, .5f), TopLeft, 90, -25, 302, 27), 12);
+            c.Effect = Fit(Words(t, 15, TextAnchor.MiddleLeft, Dim, TopLeft, 90, -51, 152, 30), 11);
+            c.Button = Box(t, ButtonBlue, LowRight, -10, 4, 140, 27); c.Price = Fit(Fill(Words(c.Button.transform, 16, TextAnchor.MiddleCenter, Color.white, Mid, 0, 0, 0, 0), 3, 0, 3, 0), 10);
             return c;
         }
 
@@ -293,7 +294,7 @@ namespace VaporStore
         {
             double played = s.Data.PlayedByHumans + s.Data.PlayedByBots; string N(string c, double v) => $"<color=#{c}>{Short(v)}</color>";
             stats.text = string.Join("\n", F("Agents  {0}", N("C4A5FF", s.Agents)), F("Code  {0} {1} per second", N("9CDCFE", s.LinesPerSecond), Count(s.LinesPerSecond, "line", "lines")),
-                F("One game  {0} {1}, sells for <color=#89D185>${2}</color>", N("89D185", s.LinesPerGame), Count(s.LinesPerGame, "line", "lines"), Short(s.Price)), F("New games  {0} per second", N("FFD866", s.GamesPerSecond)),
+                F("One game  {0} {1}, sells for <color=#89D185>${2}</color>", N("89D185", VaporState.LinesPerGame), Count(VaporState.LinesPerGame, "line", "lines"), Short(s.Price)), F("New games  {0} per second", N("FFD866", s.GamesPerSecond)),
                 F("Played by humans  {0}", N("FFA94D", System.Math.Floor(s.Data.PlayedByHumans))), F("Played by agents  {0}", N("FF8AC9", System.Math.Floor(s.Data.PlayedByBots))), F("Played by nobody  {0}", N("F48771", System.Math.Max(0, System.Math.Floor(s.Published - played))))) +
                 (s.Data.Overflows + s.Data.Rewrites > 0 ? "\n" + F("Stores filled  {0}, rewritten  {1}", N("4EC9B0", s.Data.Overflows), N("4EC9B0", s.Data.Rewrites)) : "");
         }
@@ -339,14 +340,16 @@ namespace VaporStore
             for (int i = 0; i < cards.Length; i++)
             {
                 var u = (VaporUpgrade)i; var c = cards[i]; var d = VaporUpgradeDef.All[i]; int level = s.Level(u); double cost = s.Cost(u); bool shown = Shown(i), best = double.IsInfinity(cost), can = shown && s.CanBuy(u);
-                Paint(c, input, shown, can, best, Accents[i]); if (!words) continue;
+                Paint(c, input, shown, can, best, Accents[CardAccents[i]]); if (!words) continue;
                 c.Title.text = shown ? $"{i + 1}.  {T(d.Name)}" : T("Not published yet");
                 c.Tier.text = !shown ? "" : d.Tiers != null ? (best ? T(d.Tiers[level]) : $"{T(d.Tiers[level])}  >  <color=#FFFFFF>{T(d.Tiers[level + 1])}</color>")
-                    : u == VaporUpgrade.Agents ? F("{0} at work, the next hire brings {1}", Short(s.Agents), Short(s.AgentsPerHire)) : F("{0} at work, each hires {1}", level, Short(System.Math.Round(s.HiresPerManager, 1)));
-                c.Effect.text = shown ? T(d.Effect) : "";
+                    : (u == VaporUpgrade.Agents ? s.Agents : level) < 1 ? $"{T("None")}  >  <color=#FFFFFF>{F("{0} at work", 1)}</color>" : u == VaporUpgrade.Agents ? F("{0} at work, the next hire brings {1}", Short(s.Agents), Short(s.AgentsPerHire)) : F("{0} at work, each hires {1}", level, Short(System.Math.Round(s.HiresPerManager, 1)));
+                c.Effect.text = !shown ? "" : u == VaporUpgrade.Model ? $"{T(d.Effect)}: {Percent(level)}{(best ? "" : " > " + Percent(level + 1))}" : u == VaporUpgrade.Completion ? $"{T(d.Effect)}: {VaporState.LinesAt(level)}{(best ? "" : " > " + VaporState.LinesAt(level + 1))}" : u == VaporUpgrade.Wins ? $"{T(d.Effect)}: x{VaporState.WinBonusAt(level)}{(best ? "" : " > x" + VaporState.WinBonusAt(level + 1))}" : u == VaporUpgrade.Templates ? $"{T(d.Effect)}: x{VaporState.CopiesAt(level)}{(best ? "" : " > x" + VaporState.CopiesAt(level + 1))}" : T(d.Effect);
                 c.Price.text = best ? T("Latest version") : T("Install") + "  $" + Short(cost);
             }
         }
+
+        static string Percent(int model) => VaporSlots.Good(model) * 100 / VaporSlots.Of + "%";
 
         static void Paint(Card c, VaporInput input, bool shown, bool can, bool best, Color accent)
         {

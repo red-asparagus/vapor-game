@@ -20,14 +20,14 @@ namespace VaporStore
 
         static string Heading(string text) => "<size=30><b>" + T(text) + "</b></size>\n\n";
         static string HowTo => Heading("How to get rich with games nobody asked for") +
-            "<color=#89D185>1.</color>  " + T("Buy tokens and click <b>Generate</b>. When the reels stop, a game is ready. Click <b>Publish</b>. Do not play it.") + "\n\n" +
-            "<color=#89D185>2.</color>  " + T("Players pay dollars for games. The reels pay tokens for more spins; nobody buys tokens back. Buy more agents, faster models and more players on the left.") + "\n\n" +
+            "<color=#89D185>1.</color>  " + T("Buy tokens and click <b>Generate</b>. A good prompt makes a game, a bad one makes nothing. No tokens, no money? <b>write code. lol</b> always works: it is free, but slow. Then click <b>Publish</b>.") + "\n\n" +
+            "<color=#89D185>2.</color>  " + T("Published games are sold for dollars. Dollars buy tokens, tokens buy prompts. Choose how many <b>agents</b> go on a prompt: each costs 1 token, and each makes games when the prompt is good. Agents make coding faster, better models make good prompts more likely, magic words make wins bigger.") + "\n\n" +
             "<color=#89D185>3.</color>  " + T("Players wait 15 seconds for something new. Finished games that wait longer earn less.") + "\n\n" +
             "<color=#89D185>4.</color>  " + T("<b>Bugs</b> make every game cheaper: fix them. A <b>trend</b> pays up to 3 times more: follow it early. A <b>sale</b> helps when there are too few players.") + "\n\n" +
             "<color=#89D185>5.</color>  " + T("<b>Auto-approve</b> publishes without asking you.") + "\n\n" +
             "<color=#89D185>6.</color>  " + T("After 1,000,000 games you can rewrite everything and keep the experience.") + "\n\n" + T("The store is full at 4,294,967,295 games. Then publish one more.");
-        static string Keys => Heading("Keys") + T("<b>Space</b>      publish; while nothing is ready, generate or hurry\n<b>F</b>              fix bugs\n<b>T</b>              follow the trend\n<b>S</b>              start a sale\n<b>1 to 9</b>      install an upgrade\n<b>Esc</b>          close a menu or this page\n\n<b>Mouse wheel</b>     scroll the chat, zoom into All Games\n<b>Right button</b>    show all games again");
-        static string About => Heading("Vapor") + T("An incremental game about making incremental games.\n\n268,435,456 designs, each of them sold 16 times.\n\nMade by a person and an agent. The agent asked whether it could publish it.");
+        static string Keys => Heading("Keys") + T("<b>Space</b>      publish; while nothing is ready, write code\n<b>G</b>              generate\n<b>F</b>              fix bugs\n<b>T</b>              follow the trend\n<b>S</b>              start a sale\n<b>1 to 9, 0, -</b>  install an upgrade\n<b>Esc</b>          close a menu or this page\n\n<b>Mouse wheel</b>     scroll the chat, zoom into All Games\n<b>Right button</b>    show all games again");
+        static string About => Heading("Vapor") + T("An incremental game about making incremental games.\n\nMade by a person and an agent. The agent asked whether it could publish it.");
 
         public bool PageOpen => page.gameObject.activeSelf;
         public bool IsOpen => open >= 0 || page.gameObject.activeSelf;
@@ -70,9 +70,9 @@ namespace VaporStore
                 },
                 new[]
                 {
-                    I("Generate", "Space", () => v.Generate(true), () => !v.State.Full && !v.State.Stopped), I("Fix bugs", "F", () => v.Do(0), () => v.State.Data.Bugs > 0 && !v.State.Full),
+                    I("Generate", "G", () => v.Generate(true), () => v.State.CanPrompt), I("write code. lol", "Space", () => v.Write(true), () => v.State.CanWrite), I("Fix bugs", "F", () => v.Do(0), () => v.State.Data.Bugs > 0 && !v.State.Full),
                     I(() => v.State.HasTrends ? F("Follow trend: {0}", VaporGame.Noun(v.State.Data.TrendNoun) + " " + VaporGame.Genre(v.State.Data.TrendGenre)) : T("Follow trend"), "T", () => v.Do(1), () => v.State.CanFollow),
-                    I("Hire an agent", "1", () => v.Install(VaporUpgrade.Agents), () => s.Shown(0) && v.State.CanBuy(VaporUpgrade.Agents)),
+                    I("Hire an agent", "2", () => v.Install(VaporUpgrade.Agents), () => s.Shown((int)VaporUpgrade.Agents) && v.State.CanBuy(VaporUpgrade.Agents)),
                 },
                 new[]
                 {

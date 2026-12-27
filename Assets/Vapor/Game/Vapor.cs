@@ -7,7 +7,7 @@ using static VaporStore.Core.VaporWords;
 
 namespace VaporStore
 {
-    public struct VaporInput { public Vector2 Pointer; public bool Pressed, Held, Space, Back, Fix, Follow, Sale, Escape; public float Scroll; public int Number; }
+    public struct VaporInput { public Vector2 Pointer; public bool Pressed, Held, Space, Back, Fix, Follow, Sale, Generate, Escape; public float Scroll; public int Number; }
 
     /// Starts the Vapor scene: a game about making games about making games.
     public sealed class Vapor : MonoBehaviour
@@ -27,7 +27,7 @@ namespace VaporStore
              MuteKey = "vapor-mute", LanguageKey = "vapor-language";
         bool keep = true;
         float nextSave = 5, nextCode, nextPop, nextBuy;
-        VaporUpgrade buying; bool holdsCard, holdsHurry, spaceBefore;
+        VaporUpgrade buying; bool holdsCard, holdsHurry, holdsLever, spaceBefore;
 
         void Awake()
         {
@@ -45,7 +45,7 @@ namespace VaporStore
             cam.gameObject.AddComponent<AudioListener>(); cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.118f, .118f, .118f); cam.cullingMask = 0;
             Sounds = gameObject.AddComponent<Sounds>();
             Screen = gameObject.AddComponent<VaporScreen>(); Screen.Init(this);
-            SetMuted(keep && PlayerPrefs.GetInt(MuteKey, 0) == 1);
+            SetMuted(!keep || PlayerPrefs.GetInt(MuteKey, 0) == 1); // a test makes no noise
             Cursor.lockState = CursorLockMode.None;
             Screen.News(State.Full ? T("Every ID is used. There is no room for another game.") : State.Published > 0 ? T("Welcome back. Nobody made any games while you were away. It was nice.") : T("Vapor is open. It is empty. You have $10 and no tokens. The token shop would love to help."));
 #if !UNITY_WEBGL || UNITY_EDITOR
@@ -92,8 +92,10 @@ namespace VaporStore
                 Input.Back = m.rightButton.wasPressedThisFrame; Input.Scroll = Mathf.Clamp(m.scroll.ReadValue().y, -1, 1);
             }
             if (k == null) return;
-            Input.Space = k.spaceKey.isPressed; Input.Escape = k.escapeKey.wasPressedThisFrame; Input.Fix = k.fKey.wasPressedThisFrame; Input.Follow = k.tKey.wasPressedThisFrame; Input.Sale = k.sKey.wasPressedThisFrame;
+            Input.Space = k.spaceKey.isPressed; Input.Escape = k.escapeKey.wasPressedThisFrame; Input.Fix = k.fKey.wasPressedThisFrame; Input.Follow = k.tKey.wasPressedThisFrame; Input.Sale = k.sKey.wasPressedThisFrame; Input.Generate = k.gKey.wasPressedThisFrame;
             for (int i = 0; i < 9; i++) if (k[Key.Digit1 + i].wasPressedThisFrame) Input.Number = i + 1;
+            if (k[Key.Digit0].wasPressedThisFrame) Input.Number = 10;
+            if (k[Key.Minus].wasPressedThisFrame) Input.Number = 11;
         }
 
         void Update()
@@ -105,7 +107,7 @@ namespace VaporStore
 #if UNITY_WEBGL && !UNITY_EDITOR
             CatchUp();
 #endif
-            if (State.Published > before) { Screen.Chatting.Approved(State.Published - before, State.Published, State.LinesPerGame); Celebrate(before); }
+            if (State.Published > before) { Screen.Chatting.Approved(State.Published - before, State.Published, VaporState.LinesPerGame); Celebrate(before); }
             Act();
             if (Time.time > nextSave) { nextSave = Time.time + 5; Save(); }
         }
@@ -118,12 +120,26 @@ namespace VaporStore
             if (action == 2) { if (State.StartSale()) { Sounds.BoardDone(); Screen.Log("<color=#89D185>$</color> npm run seasonal-sale  <color=#858585># " + T("what season? yes") + "</color>"); } else Sounds.No(); }
         }
 
-        /// Pulls the lever, or makes the agent write faster while the reels turn.
+        /// Writes code by hand. That always works, also without money and tokens.
+        public void Write(bool pressed)
+        {
+            if (!State.CanWrite) { if (pressed) Sounds.No(); return; }
+            State.Write(); Clicks++; Sounds.ReelTick(Random.value * .5f); Screen.Chatting.Wrote();
+        }
+
+        /// Pulls the lever: a new prompt, good or bad.
         public void Generate(bool pressed)
         {
-            if (State.Reeling || State.Auto && !State.Stopped) { State.Hurry(); Clicks++; Sounds.ReelTick(Random.value * .5f); return; }
             if (!pressed && State.Data.SpinRest > 0) return; // whoever holds the button wants to see the result
-            if (State.StartSpin()) { Clicks++; Sounds.Pick(); Screen.Chatting.Hurried(); } else if (pressed) Sounds.No();
+            if (State.CanPrompt && State.StartSpin()) { Clicks++; Sounds.Pick(); Screen.Chatting.Prompted(); } else if (pressed) Sounds.No();
+        }
+
+        /// Puts so many agents on every prompt, or lets them spin without you.
+        public void Team(int i)
+        {
+            var d = State.Data; bool ok = State.HasAgents && !State.Full;
+            if (i == VaporState.Teams + 1) { if (ok) d.AutoSpin = !d.AutoSpin; } else ok = State.Choose(i == VaporState.Teams ? 0 : State.TeamAt(i));
+            if (ok) { Sounds.Pick(); Screen.Chatting.Chosen(); } else Sounds.No();
         }
 
         /// 0 buys tokens or takes the free trial, 1 lets the shop decide.
@@ -200,20 +216,23 @@ namespace VaporStore
 
         void Act()
         {
-            var p = Input.Pointer; bool overHurry = Screen.Chatting.OverHurry(p);
-            if (Input.Pressed) { holdsHurry = overHurry; holdsCard = false; }
-            if (!Input.Held) holdsHurry = holdsCard = false;
+            var p = Input.Pointer; bool overHurry = Screen.Chatting.OverHurry(p), overLever = Screen.Chatting.OverLever(p);
+            if (Input.Pressed) { holdsHurry = overHurry; holdsLever = overLever; holdsCard = false; }
+            if (!Input.Held) holdsHurry = holdsLever = holdsCard = false;
             if (Input.Pressed && Screen.Chatting.OverPublish(p)) { Publish(); return; }
             long game = Input.Pressed ? Screen.Chatting.GameAt(p) : -1; if (game >= 0) { PublishOne(game); return; }
             // A new press of Space empties a full store, holding it does not
             if (State.Full) { if (Input.Space && !spaceBefore) Publish(); spaceBefore = Input.Space; return; }
             bool spaceHeld = spaceBefore; spaceBefore = Input.Space;
             int trade = Input.Pressed ? Screen.Chatting.TradeAt(p) : -1; if (trade >= 0) Trade(trade);
-            if (Input.Pressed && overHurry || (holdsHurry || Input.Space) && Time.time > nextCode)
+            int team = Input.Pressed ? Screen.Chatting.TeamAt(p) : -1; if (team >= 0) Team(team);
+            if (Input.Pressed && (overHurry || overLever) || (holdsHurry || holdsLever || Input.Space) && Time.time > nextCode)
             {
                 nextCode = Time.time + .14f;
-                if (Input.Space && State.Drafts > 0) Publish(); else Generate(Input.Pressed || Input.Space && !spaceHeld);
+                if (Input.Space && State.Drafts > 0) Publish();
+                else if (holdsLever || Input.Pressed && overLever) Generate(Input.Pressed); else Write(Input.Pressed || Input.Space && !spaceHeld); // Space never costs tokens
             }
+            if (Input.Generate) Generate(true);
             int action = Input.Fix ? 0 : Input.Follow ? 1 : Input.Sale ? 2 : Input.Pressed ? Screen.ActionAt(p) : -1;
             if (action >= 0) Do(action);
             int card = Input.Number > 0 ? Input.Number - 1 : Input.Pressed ? Screen.CardAt(p) : -1;

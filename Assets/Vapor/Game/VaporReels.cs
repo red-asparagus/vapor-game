@@ -5,7 +5,7 @@ using static VaporStore.Core.VaporWords;
 
 namespace VaporStore
 {
-    /// The slot machine that makes the games. The reels turn while a game is written, and stop one after the other when it is nearly done.
+    /// The slot machine that makes the games. The reels stop one after the other when it is done.
     public sealed class VaporReels : MonoBehaviour
     {
         sealed class Reel { public RawImage[] Cells = new RawImage[4]; public int[] Strip = new int[40]; public float At, From, Time; public int To, Passed; public bool Stops, Stands = true; }
@@ -94,9 +94,9 @@ namespace VaporStore
             for (int i = 0; i < reels.Length; i++)
             {
                 var r = reels[i]; if (r.Stands) continue;
-                if (!r.Stops && (!s.Reeling || i < 2 && s.SpinProgress > .6 + .2 * i))
+                if (!r.Stops && (!s.Reeling || s.SpinProgress > .34 + .18 * i))
                 {
-                    // Its last face comes from where nobody can see it yet
+                    // The last one stands just before the spin is over: nobody sees the result earlier. Its last face comes from where nobody can see it yet
                     r.Stops = true; r.From = r.At; r.Time = 0; r.To = (int)r.At + 4; r.Strip[Wrap(r.To, r.Strip.Length)] = i == 0 ? d.FaceA : i == 1 ? d.FaceB : d.FaceC;
                 }
                 if (r.Stops) { r.Time += Time.deltaTime; float t = Mathf.Clamp01(r.Time / StopSeconds); r.At = Mathf.Lerp(r.From, r.To, 1 - Mathf.Pow(1 - t, 1.7f)); if (t >= 1) { r.At = r.To; r.Stands = true; if (loud) vapor.Sounds.Pop(i * .3f, false); } }
@@ -107,15 +107,25 @@ namespace VaporStore
             if (all) Land(s, loud);
         }
 
+        static string Times(VaporState s) => s.SpinTimes > 0 ? $"  x{s.SpinTimes}  +{VaporScreen.Short(s.SpinGames)} {Count(s.SpinGames, "game", "games")}" : "";
+
+        /// Why a win is as large as it is: agents, prize, bonus.
+        static string Sum(VaporState s)
+        {
+            double team = s.Data.SpinBet, bonus = s.GamesPerAgent; string who = s.HasAgents ? VaporScreen.Short(team) + " " + Count(team, "agent", "agents") : T("You");
+            string more = bonus > 1 ? $" × {VaporScreen.Short(bonus)} ({T(s.HasSkill ? "bonuses" : "Reuse")})" : "";
+            return $"<color=#FFFFFF>{who} × {s.SpinTimes}{more} = {VaporScreen.Short(s.SpinGames)} {Count(s.SpinGames, "game", "games")}</color>\n";
+        }
+
         void Land(VaporState s, bool loud)
         {
             var d = s.Data; turning = false; prize = d.Prize; bool won = prize >= 0; string name = VaporSlots.Result(prize); long n = d.Spins;
             Lost = won ? 0 : Lost + 1; flash = won ? 1 : 0;
-            result.text = won ? $"{name}  +{VaporScreen.Short(s.SpinWin)}" : name; result.color = won ? PrizeColors[prize] : Red;
-            var from = won ? Doubts : d.FaceA == d.FaceB ? Almost : Praise; comment.text = T(from[(int)(n % from.Length)]);
+            result.text = won ? $"{name}  x{s.SpinTimes}" : name; result.color = won ? PrizeColors[prize] : Red;
+            var from = won ? Doubts : d.FaceA == d.FaceB ? Almost : Praise; comment.text = (won ? Sum(s) : "") + T(from[(int)(n % from.Length)]);
             if (!won) return;
-            if (loud || prize <= 2) vapor.Screen.Log($"<color=#FFD866>{name}</color>  +{Tokens(s.SpinWin)}");
-            if (prize <= 1) { vapor.Sounds.SectionDone(); vapor.Screen.News(F("{0}! You win {1}. It cannot happen twice. One more prompt?", name, Tokens(s.SpinWin))); vapor.Save(); }
+            if (loud || prize <= 2) vapor.Screen.Log($"<color=#FFD866>{name}</color>{Times(s)}");
+            if (prize <= 1) { vapor.Sounds.SectionDone(); vapor.Screen.News(F("{0}! {1} times more games from one prompt. It cannot happen twice. One more?", name, s.SpinTimes)); vapor.Save(); }
             else if (prize == 2) vapor.Sounds.BoardDone(); else if (loud) vapor.Sounds.Buy();
         }
     }
