@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vapor</title>
-<link rel="preload" href="Build/83ea405411f1fc6586f51cf9f11039b4.wasm" as="fetch" crossorigin>
-<link rel="preload" href="Build/b2ae08f1c99544a950f4479fa1febf6e.data" as="fetch" crossorigin>
+<link rel="preload" href="Build/d40a42fb7596a0e3ef0e9d497e50e316.wasm" as="fetch" crossorigin>
+<link rel="preload" href="Build/3ce74af0b364b65630b4de54e3a8e292.data" as="fetch" crossorigin>
 <style>
   html, body { margin: 0; height: 100%; background: #1e1e1e; overflow: hidden; }
   body { display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #ccc; }
@@ -21,7 +21,7 @@
 <body>
 <canvas id="game" tabindex="-1"></canvas>
 <div id="load"><h1>Vapor</h1><div id="track"><div id="bar"></div></div><div id="say" role="status">Publishing one more game...</div></div>
-<script src="Build/08e22e229549cdb06a39927e7249d2da.loader.js"></script>
+<script src="Build/cd79284e6447610a337c54900db68f92.loader.js"></script>
 <script>
   const canvas = document.getElementById("game"), load = document.getElementById("load"), bar = document.getElementById("bar"), say = document.getElementById("say");
   canvas.addEventListener("contextmenu", e => e.preventDefault()); // the right button shows all games
@@ -31,9 +31,9 @@
   const fail = message => { load.hidden = false; say.textContent = "The game did not start: " + message; };
   createUnityInstance(canvas, {
     arguments: [],
-    dataUrl: "Build/b2ae08f1c99544a950f4479fa1febf6e.data",
+    dataUrl: "Build/3ce74af0b364b65630b4de54e3a8e292.data",
     frameworkUrl: "Build/b445b086a7b6bf2a6c293cee7cd24af8.framework.js",
-    codeUrl: "Build/83ea405411f1fc6586f51cf9f11039b4.wasm",
+    codeUrl: "Build/d40a42fb7596a0e3ef0e9d497e50e316.wasm",
     streamingAssetsUrl: "StreamingAssets",
     companyName: "Tetracube Softworks",
     productName: "Vapor",
